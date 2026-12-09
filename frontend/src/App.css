@@ -1,0 +1,301 @@
+/* Layout: a centered column that fills the screen height.
+   The chat area scrolls; header and input stay in place. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  max-width: 860px;
+  margin: 0 auto;
+  background: var(--color-surface);
+  border-inline: 1px solid var(--color-border);
+}
+
+/* ---------- Header ---------- */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.header-logo {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--color-primary);
+  color: #fff;
+  font-family: Georgia, serif;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #b4b8c8;
+}
+
+.status-online .status-dot {
+  background: var(--color-success);
+}
+
+.status-offline .status-dot {
+  background: var(--color-danger);
+}
+
+.language-switcher {
+  display: flex;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.language-switcher button {
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.language-switcher button.active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+/* ---------- Mode bar ---------- */
+.mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.mode-buttons {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--color-bg);
+}
+
+.mode-buttons button {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.mode-buttons button.active {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+}
+
+.mode-hint {
+  flex: 1;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.new-problem {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  font-size: 0.85rem;
+}
+
+.new-problem:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+/* ---------- Chat ---------- */
+.chat {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+.welcome {
+  margin: auto;
+  max-width: 440px;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.welcome h2 {
+  margin: 0 0 8px;
+  color: var(--color-text);
+}
+
+.welcome-example {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-family: Georgia, serif;
+}
+
+.bubble {
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+}
+
+.bubble-user {
+  align-self: flex-end;
+  background: var(--color-primary);
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+
+.bubble-assistant {
+  align-self: flex-start;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-bottom-left-radius: 4px;
+}
+
+.bubble-author {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.bubble-text {
+  margin: 0;
+  white-space: pre-wrap; /* keep line breaks from the message */
+  overflow-wrap: anywhere;
+}
+
+.bubble-thinking .bubble-text {
+  color: var(--color-text-muted);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* ---------- Error ---------- */
+.error-banner {
+  margin: 0 20px 10px;
+  padding: 10px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: 0.9rem;
+}
+
+/* ---------- Input ---------- */
+.input-bar {
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.input-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.input-row textarea {
+  flex: 1;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.input-row textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.input-row button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 12px;
+  background: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+.input-row button:hover:not(:disabled) {
+  background: var(--color-primary-dark);
+}
+
+.input-hint {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+/* ---------- Small screens (phones) ---------- */
+@media (max-width: 560px) {
+  .header,
+  .mode-bar,
+  .chat,
+  .input-bar {
+    padding-inline: 12px;
+  }
+
+  .header-title {
+    font-size: 1rem;
+  }
+
+  .mode-hint {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .bubble {
+    max-width: 92%;
+  }
+}
