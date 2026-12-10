@@ -69,6 +69,10 @@
   background: var(--color-danger);
 }
 
+.status-notConfigured .status-dot {
+  background: var(--color-warning);
+}
+
 .language-switcher {
   display: flex;
   border: 1px solid var(--color-border);

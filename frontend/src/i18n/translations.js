@@ -5,6 +5,7 @@ export const translations = {
     appTitle: 'AI Math Tutor',
     backendOnline: 'Online',
     backendOffline: 'Offline',
+    backendNotConfigured: 'AI not configured',
     backendChecking: 'Connecting…',
     languageLabel: 'Interface language',
     modeLabel: 'Tutoring mode',
@@ -26,11 +27,21 @@ export const translations = {
     errorOffline:
       'Cannot reach the server. Make sure the backend is running and try again.',
     errorGeneric: 'Something went wrong. Please try again.',
+    errorNotConfigured:
+      'The AI tutor is not set up on the server yet. Please ask the administrator to configure it.',
+    errorRateLimited:
+      'The tutor is receiving too many requests right now. Please wait a minute and try again.',
+    errorTimeout:
+      'The tutor took too long to answer. Please try again, or ask a shorter question.',
+    errorUnavailable: 'The AI tutor is temporarily unavailable. Please try again in a moment.',
+    errorInvalidResponse:
+      'The tutor could not answer this question. Please try rephrasing it.',
   },
   sl: {
     appTitle: 'AI Math Tutor',
     backendOnline: 'Povezano',
     backendOffline: 'Ni povezave',
+    backendNotConfigured: 'UI ni nastavljena',
     backendChecking: 'Povezujem …',
     languageLabel: 'Jezik vmesnika',
     modeLabel: 'Način učenja',
@@ -52,6 +63,15 @@ export const translations = {
     errorOffline:
       'Strežnik ni dosegljiv. Preveri, ali backend teče, in poskusi znova.',
     errorGeneric: 'Prišlo je do napake. Poskusi znova.',
+    errorNotConfigured:
+      'Inštruktor z umetno inteligenco na strežniku še ni nastavljen. Prosi skrbnika, naj ga nastavi.',
+    errorRateLimited:
+      'Inštruktor trenutno prejema preveč zahtev. Počakaj minuto in poskusi znova.',
+    errorTimeout:
+      'Inštruktor je za odgovor potreboval predolgo. Poskusi znova ali postavi krajše vprašanje.',
+    errorUnavailable: 'Inštruktor z umetno inteligenco trenutno ni na voljo. Poskusi znova čez trenutek.',
+    errorInvalidResponse:
+      'Inštruktor na to vprašanje ni mogel odgovoriti. Poskusi ga zastaviti drugače.',
   },
 }
 

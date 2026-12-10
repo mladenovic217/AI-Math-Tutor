@@ -4,6 +4,7 @@ import { SUPPORTED_LANGUAGES } from '../i18n/translations.js'
 const STATUS_TEXT_KEYS = {
   checking: 'backendChecking',
   online: 'backendOnline',
+  notConfigured: 'backendNotConfigured',
   offline: 'backendOffline',
 }
 

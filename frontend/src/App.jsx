@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { checkHealth, OfflineError, sendChat } from './api.js'
+import { ApiError, checkHealth, OfflineError, sendChat, TimeoutError } from './api.js'
 import { useLanguage } from './i18n/LanguageContext.jsx'
 import Header from './components/Header.jsx'
 import ModeSelector from './components/ModeSelector.jsx'
@@ -8,6 +8,19 @@ import MessageInput from './components/MessageInput.jsx'
 import './App.css'
 
 const HEALTH_CHECK_INTERVAL_MS = 15000
+
+// Backend error code (see backend/main.py) -> translation key of the message.
+const ERROR_MESSAGE_KEYS = {
+  ai_not_configured: 'errorNotConfigured',
+  ai_auth_failed: 'errorNotConfigured',
+  rate_limited: 'errorRateLimited',
+  ai_timeout: 'errorTimeout',
+  ai_unavailable: 'errorUnavailable',
+  invalid_ai_response: 'errorInvalidResponse',
+}
+
+// Error codes meaning the AI cannot work until the server is set up correctly.
+const NOT_CONFIGURED_CODES = ['ai_not_configured', 'ai_auth_failed']
 
 function App() {
   const { language, t } = useLanguage()
@@ -18,12 +31,15 @@ function App() {
   const [draft, setDraft] = useState('') // text currently in the input box
   const [isLoading, setIsLoading] = useState(false)
   const [errorKey, setErrorKey] = useState(null) // translation key of the error
-  const [backendStatus, setBackendStatus] = useState('checking') // "checking" | "online" | "offline"
+  // "checking" | "online" | "notConfigured" (server reachable, AI not set up) | "offline"
+  const [backendStatus, setBackendStatus] = useState('checking')
 
   // Check the backend when the page opens, then every 15 seconds.
   useEffect(() => {
     const updateStatus = async () => {
-      setBackendStatus((await checkHealth()) ? 'online' : 'offline')
+      const { online, aiConfigured } = await checkHealth()
+      if (!online) setBackendStatus('offline')
+      else setBackendStatus(aiConfigured ? 'online' : 'notConfigured')
     }
     updateStatus()
     const timer = setInterval(updateStatus, HEALTH_CHECK_INTERVAL_MS)
@@ -64,6 +80,11 @@ function App() {
       if (error instanceof OfflineError) {
         setBackendStatus('offline')
         setErrorKey('errorOffline')
+      } else if (error instanceof TimeoutError) {
+        setErrorKey('errorTimeout')
+      } else if (error instanceof ApiError) {
+        if (NOT_CONFIGURED_CODES.includes(error.code)) setBackendStatus('notConfigured')
+        setErrorKey(ERROR_MESSAGE_KEYS[error.code] ?? 'errorGeneric')
       } else {
         setErrorKey('errorGeneric')
       }

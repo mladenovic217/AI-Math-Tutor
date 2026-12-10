@@ -1,10 +1,42 @@
-from typing import Literal
+import logging
+from contextlib import asynccontextmanager
+from functools import lru_cache
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
 
-app = FastAPI(title="AI Math Tutor API")
+from config import Settings, get_settings
+from prompts import build_system_prompt
+from providers import (
+    AIAuthenticationError,
+    AIInvalidResponseError,
+    AINotConfiguredError,
+    AIProvider,
+    AIProviderError,
+    AIRateLimitError,
+    AITimeoutError,
+    AIUnavailableError,
+    ChatMessage,
+    get_provider,
+)
+from schemas import ChatRequest, ChatResponse, ErrorResponse, HealthResponse
+
+logger = logging.getLogger("ai_math_tutor")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Runs once when the server starts: warn early if the AI is not set up.
+    if not get_settings().ai_configured:
+        logger.warning(
+            "AI is not configured. Copy backend/.env.example to backend/.env, "
+            "set GEMINI_API_KEY and restart the backend."
+        )
+    yield
+
+
+app = FastAPI(title="AI Math Tutor API", lifespan=lifespan)
 
 # CORS: browsers block a page on one address (the React dev server on port 5173)
 # from calling another address (this API on port 8000) unless the server allows it.
@@ -16,24 +48,74 @@ app.add_middleware(
 )
 
 
-# Pydantic models describe what a valid request looks like.
-# FastAPI automatically rejects anything else with a clear error (status 422).
-class Message(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=4000)
+# --- AI errors -> HTTP responses -------------------------------------------
+# Each AI error becomes a status code plus a short code the frontend translates.
+# Gemini's raw messages, API keys and stack traces are never sent to the browser.
+
+ERROR_STATUS_CODES: dict[type[AIProviderError], int] = {
+    AINotConfiguredError: 503,  # Service Unavailable: no key / unknown model
+    AIAuthenticationError: 503,  # the key was rejected – a server setup problem
+    AIRateLimitError: 429,  # Too Many Requests
+    AITimeoutError: 504,  # Gateway Timeout
+    AIUnavailableError: 503,  # provider down or unreachable
+    AIInvalidResponseError: 502,  # Bad Gateway: the provider's answer was unusable
+}
+
+PUBLIC_ERROR_DETAILS = {
+    "ai_not_configured": "The AI tutor is not configured on the server.",
+    "ai_auth_failed": "The AI provider rejected the server's credentials.",
+    "rate_limited": "Too many requests to the AI provider. Please wait and try again.",
+    "ai_timeout": "The AI provider did not answer in time.",
+    "ai_unavailable": "The AI provider is currently unavailable.",
+    "invalid_ai_response": "The AI provider returned an unusable answer.",
+    "ai_error": "The AI provider could not process the request.",
+}
 
 
-class ChatRequest(BaseModel):
-    mode: Literal["direct", "socratic"]
-    # The UI language. Only a fallback hint: the AI will answer in the
-    # language the student writes in (added on Day 3).
-    ui_language: Literal["en", "sl"] = "en"
-    # The whole conversation so far, oldest message first.
-    messages: list[Message] = Field(min_length=1, max_length=50)
+def status_code_for(error: AIProviderError) -> int:
+    # Walk from the most specific class to the most general one,
+    # so AITimeoutError (504) wins over its parent AIUnavailableError (503).
+    for cls in type(error).__mro__:
+        if cls in ERROR_STATUS_CODES:
+            return ERROR_STATUS_CODES[cls]
+    return 502
 
 
-class ChatResponse(BaseModel):
-    reply: str
+@app.exception_handler(AIProviderError)
+async def handle_ai_provider_error(request: Request, error: AIProviderError) -> JSONResponse:
+    # Full details go to the server log only (they never contain the API key).
+    logger.warning("AI provider error [%s]: %s", error.error_code, error)
+    body = ErrorResponse(
+        code=error.error_code,
+        detail=PUBLIC_ERROR_DETAILS.get(error.error_code, PUBLIC_ERROR_DETAILS["ai_error"]),
+    )
+    return JSONResponse(status_code=status_code_for(error), content=body.model_dump())
+
+
+# --- AI provider dependency ------------------------------------------------
+
+
+@lru_cache(maxsize=4)
+def _provider_for(settings: Settings) -> AIProvider:
+    # Built once per settings and reused, so the Gemini client is not recreated
+    # on every request. Errors (e.g. missing key) are not cached.
+    return get_provider(settings)
+
+
+def get_ai_provider(settings: Settings = Depends(get_settings)) -> AIProvider | None:
+    """FastAPI dependency: the configured AI provider, or None if it is not configured.
+
+    It returns None instead of raising, because FastAPI prepares dependencies
+    before it reports request validation errors: an invalid request must still
+    get 422, not "AI not configured". Tests replace this with a fake provider.
+    """
+    try:
+        return _provider_for(settings)
+    except AINotConfiguredError:
+        return None
+
+
+# --- Endpoints -------------------------------------------------------------
 
 
 @app.get("/")
@@ -41,35 +123,36 @@ def home():
     return {"message": "AI Math Tutor API is running!"}
 
 
-@app.get("/health")
-def health():
-    return {"status": "ok"}
+@app.get("/health", response_model=HealthResponse)
+def health(settings: Settings = Depends(get_settings)):
+    return HealthResponse(status="ok", ai_configured=settings.ai_configured)
 
 
-# Day 1 placeholder texts – removed on Day 2 when Gemini is connected.
-PLACEHOLDER_REPLIES = {
-    "en": {
-        "direct": "Direct solution",
-        "socratic": "Socratic mode",
-        "text": '✅ The backend received your problem in "{mode}" mode:\n\n{problem}\n\n'
-        "AI explanations will be added on Day 2.",
-    },
-    "sl": {
-        "direct": "Neposredna rešitev",
-        "socratic": "Sokratski način",
-        "text": "✅ Strežnik je prejel tvojo nalogo v načinu »{mode}«:\n\n{problem}\n\n"
-        "Razlage z umetno inteligenco bodo dodane 2. dan.",
-    },
-}
-
-
-@app.post("/api/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
-    last_message = request.messages[-1]
-    if last_message.role != "user":
+@app.post(
+    "/api/chat",
+    response_model=ChatResponse,
+    responses={code: {"model": ErrorResponse} for code in (429, 502, 503, 504)},
+)
+def chat(request: ChatRequest, provider: AIProvider | None = Depends(get_ai_provider)):
+    # A normal (non-async) function: FastAPI runs it in a worker thread, so a slow
+    # AI answer does not block other requests such as /health.
+    if request.messages[-1].role != "user":
         raise HTTPException(status_code=400, detail="The last message must come from the user.")
+    if provider is None:
+        raise AINotConfiguredError(
+            "No AI provider is configured: check AI_PROVIDER and GEMINI_API_KEY in backend/.env"
+        )
 
-    # Day 1 placeholder – no AI yet. Day 2 replaces this with a call to Gemini.
-    texts = PLACEHOLDER_REPLIES[request.ui_language]
-    reply = texts["text"].format(mode=texts[request.mode], problem=last_message.content)
+    system_prompt = build_system_prompt(request.mode, request.ui_language)
+    messages = [ChatMessage(role=m.role, content=m.content) for m in request.messages]
+
+    try:
+        reply = provider.generate_reply(system_prompt, messages)
+    except AIProviderError:
+        raise  # handled by handle_ai_provider_error
+    except Exception as error:
+        # A bug or an unexpected library error: log it fully, answer with a safe error.
+        logger.exception("Unexpected error while generating an AI reply")
+        raise AIProviderError(f"Unexpected error: {type(error).__name__}") from error
+
     return ChatResponse(reply=reply)
