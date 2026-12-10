@@ -213,6 +213,52 @@
   overflow-wrap: anywhere;
 }
 
+/* Tutor replies rendered as Markdown + KaTeX (see MathMarkdown.jsx).
+   Line breaks come from the Markdown itself, so pre-wrap is turned off. */
+.bubble-markdown {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.bubble-markdown p,
+.bubble-markdown ol,
+.bubble-markdown ul {
+  margin: 0 0 0.6em;
+}
+
+.bubble-markdown ol,
+.bubble-markdown ul {
+  padding-inline-start: 1.5em;
+}
+
+.bubble-markdown li + li {
+  margin-top: 0.25em;
+}
+
+.bubble-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.bubble-markdown .katex {
+  font-size: 1.1em;
+}
+
+/* Long display formulas scroll sideways inside the bubble
+   instead of making the page wider (important on phones). */
+.bubble-markdown .katex-display {
+  margin: 0.5em 0;
+  padding: 0.25em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* Plain-text fallback if rendering fails: looks like the old bubble text. */
+.bubble-markdown .bubble-markdown-fallback {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .bubble-thinking .bubble-text {
   color: var(--color-text-muted);
   animation: pulse 1.2s ease-in-out infinite;

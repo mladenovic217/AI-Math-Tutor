@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useLanguage } from '../i18n/LanguageContext.jsx'
+import MathMarkdown from './MathMarkdown.jsx'
 
 // Shows the welcome message, the chat bubbles and the "Thinking…" indicator.
 function ChatWindow({ messages, isLoading }) {
@@ -26,7 +27,14 @@ function ChatWindow({ messages, isLoading }) {
           <span className="bubble-author">
             {message.role === 'user' ? t('you') : t('tutor')}
           </span>
-          <p className="bubble-text">{message.content}</p>
+          {message.role === 'assistant' ? (
+            // Tutor replies: Markdown + LaTeX. User messages stay plain text.
+            <div className="bubble-text bubble-markdown">
+              <MathMarkdown text={message.content} />
+            </div>
+          ) : (
+            <p className="bubble-text">{message.content}</p>
+          )}
         </div>
       ))}
 
