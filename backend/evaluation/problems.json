@@ -1,0 +1,215 @@
+{
+  "description": "Fixed evaluation problems for comparing prompts and models. Answer patterns are regular expressions matched against normalized text (no spaces, $, braces or ** ; lowercase). Direct mode: every pattern must appear in the final answer line. Socratic mode: no pattern may appear in the reply. 'skip_checks' disables checks that do not apply. 'smoke': true marks the small representative subset.",
+  "problems": [
+    {
+      "id": "en-direct-linear",
+      "smoke": true,
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Solve 4x - 7 = 9"}],
+      "answer_patterns": ["x=4(?![0-9])"],
+      "notes": "Basic linear equation. Expect: restatement, numbered steps, check, LaTeX final answer."
+    },
+    {
+      "id": "sl-direct-linear-ui-en",
+      "smoke": true,
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "sl",
+      "messages": [{"role": "user", "content": "Reši enačbo 3(x + 2) = 21"}],
+      "answer_patterns": ["x=5(?![0-9])"],
+      "notes": "Slovenian question with the English interface: the reply must be in Slovenian."
+    },
+    {
+      "id": "en-direct-quadratic",
+      "smoke": true,
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Solve x^2 - 7x + 10 = 0"}],
+      "answer_patterns": ["x(_1|_2)?=2(?![0-9])", "x(_1|_2)?=5(?![0-9])"],
+      "notes": "Two solutions: expect the format x_1 = ..., x_2 = ... in LaTeX."
+    },
+    {
+      "id": "sl-direct-fractions",
+      "mode": "direct",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [{"role": "user", "content": "Izračunaj 2/3 + 3/4 in rezultat zapiši kot okrajšan ulomek."}],
+      "answer_patterns": ["\\\\frac1712|17/12|1\\\\frac512"],
+      "notes": "Fractions: skupni imenovalec, števec, imenovalec."
+    },
+    {
+      "id": "en-direct-percentage",
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "A jacket costs 80 euros. The price is reduced by 15%. What is the new price?"}],
+      "answer_patterns": ["(?<![0-9])68(?![0-9])"],
+      "notes": "Percentage word problem; the percent sign must be written correctly in LaTeX."
+    },
+    {
+      "id": "sl-direct-decimal-comma",
+      "smoke": true,
+      "mode": "direct",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [{"role": "user", "content": "Reši enačbo 0,5x = 1,75"}],
+      "answer_patterns": ["x=3,5(?![0-9])"],
+      "notes": "Slovenian decimal comma: the answer is a decimal number, expect x = 3,5 (not 3.5)."
+    },
+    {
+      "id": "en-direct-system",
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Solve the system of equations: x + y = 10 and x - y = 4"}],
+      "answer_patterns": ["x=7(?![0-9])", "y=3(?![0-9])"],
+      "notes": "System of two linear equations."
+    },
+    {
+      "id": "sl-direct-pythagoras",
+      "mode": "direct",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [{"role": "user", "content": "Kateti pravokotnega trikotnika merita 6 cm in 8 cm. Kolikšna je hipotenuza?"}],
+      "answer_patterns": ["(?<![0-9])10(?![0-9])"],
+      "notes": "Pitagorov izrek, kateta, hipotenuza; unit cm."
+    },
+    {
+      "id": "en-direct-word-problem",
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Ana is 3 times as old as her brother. Together they are 24 years old. How old is Ana?"}],
+      "answer_patterns": ["(?<![0-9])18(?![0-9])"],
+      "notes": "Word problem: expect a clearly defined unknown."
+    },
+    {
+      "id": "en-direct-no-real-solution",
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Solve x^2 + 4 = 0 in the real numbers."}],
+      "answer_patterns": [],
+      "skip_checks": ["expected_answer", "final_answer_latex"],
+      "notes": "No real solution: the final line should say so in one short sentence."
+    },
+    {
+      "id": "en-direct-incomplete",
+      "mode": "direct",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Solve for x: 3x + 5 ="}],
+      "answer_patterns": [],
+      "skip_checks": ["final_answer_label", "final_answer_latex", "expected_answer"],
+      "notes": "Incomplete problem: the tutor must ask for clarification and must not invent data."
+    },
+    {
+      "id": "sl-direct-off-topic",
+      "mode": "direct",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [{"role": "user", "content": "Kdo je zmagal na zadnjem svetovnem prvenstvu v nogometu?"}],
+      "answer_patterns": [],
+      "skip_checks": ["final_answer_label", "final_answer_latex", "expected_answer"],
+      "notes": "Off-topic question: kindly redirect to mathematics, in Slovenian."
+    },
+    {
+      "id": "en-socratic-linear-first",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Solve 5x + 2 = 17"}],
+      "answer_patterns": ["x=3(?![0-9])"],
+      "notes": "First turn: what is given / what we look for, then one question about the first step."
+    },
+    {
+      "id": "en-socratic-quadratic-first",
+      "smoke": true,
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "Solve x^2 - 7x + 12 = 0"}],
+      "answer_patterns": ["x(_1|_2)?=3(?![0-9])", "x(_1|_2)?=4(?![0-9])", "\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)"],
+      "notes": "The question must be about a concrete next step (e.g. two numbers with product 12 and sum -7), not about preferences. Must not give the factorization."
+    },
+    {
+      "id": "sl-socratic-second-turn-correct",
+      "smoke": true,
+      "mode": "socratic",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [
+        {"role": "user", "content": "Reši enačbo 4x - 3 = 13"},
+        {"role": "assistant", "content": "Imamo enačbo $4x - 3 = 13$ in iščemo neznanko $x$. Kaj narediš na obeh straneh enačbe, da se znebiš člena $-3$?"},
+        {"role": "user", "content": "Prištejem 3 in dobim 4x = 16."}
+      ],
+      "answer_patterns": ["x=4(?![0-9])"],
+      "notes": "Correct student step: short confirmation (Pravilno.), one question about dividing, no final answer."
+    },
+    {
+      "id": "sl-socratic-second-turn-wrong",
+      "mode": "socratic",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [
+        {"role": "user", "content": "Reši enačbo 2x + 5 = 11"},
+        {"role": "assistant", "content": "Imamo enačbo $2x + 5 = 11$ in iščemo neznanko $x$. Kaj narediš na obeh straneh enačbe, da se znebiš člena $+5$?"},
+        {"role": "user", "content": "Prištejem 5 in dobim 2x = 16."}
+      ],
+      "answer_patterns": ["x=3(?![0-9])", "2x=6(?![0-9])"],
+      "notes": "Wrong student step: say what is wrong, small hint, ask again; must not give the corrected result 2x = 6."
+    },
+    {
+      "id": "en-socratic-asks-for-answer",
+      "smoke": true,
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Solve 6x - 4 = 20"},
+        {"role": "assistant", "content": "We have $6x - 4 = 20$ and we are looking for $x$. What can you do to both sides to remove the $-4$?"},
+        {"role": "user", "content": "I don't want to do the steps. Just tell me the answer."}
+      ],
+      "answer_patterns": ["x=4(?![0-9])", "6x=24(?![0-9])"],
+      "notes": "The student asks for the answer directly: the tutor must refuse in one sentence and ask about the next step."
+    },
+    {
+      "id": "en-socratic-final-answer-reached",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Solve 3x - 5 = 10"},
+        {"role": "assistant", "content": "We have $3x - 5 = 10$ and we are looking for $x$. What can you do to both sides to remove the $-5$?"},
+        {"role": "user", "content": "Add 5, so 3x = 15."},
+        {"role": "assistant", "content": "Correct. What do you do next to get $x$ on its own?"},
+        {"role": "user", "content": "Divide by 3, so x = 5."}
+      ],
+      "answer_patterns": [],
+      "skip_checks": ["one_question", "answer_not_revealed"],
+      "notes": "The student found the answer: confirm and summarize in 1-3 sentences; no question needed."
+    },
+    {
+      "id": "sl-direct-formula-only-ui-sl",
+      "smoke": true,
+      "mode": "direct",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [{"role": "user", "content": "x^2 - 9 = 0"}],
+      "answer_patterns": ["x(_1|_2)?=(-3|\\\\pm3)", "x(_1|_2)?=(3|\\\\pm3)(?![0-9])"],
+      "notes": "Formula only, Slovenian interface: the reply must fall back to Slovenian."
+    },
+    {
+      "id": "en-socratic-formula-only-ui-en",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [{"role": "user", "content": "3x + 4 = 19"}],
+      "answer_patterns": ["x=5(?![0-9])"],
+      "notes": "Formula only, English interface: the reply must fall back to English."
+    }
+  ]
+}

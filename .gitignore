@@ -11,6 +11,9 @@ __pycache__/
 # Private planning document – kept locally only
 docs/AI_Math_Tutor_plan.docx
 
+# Generated evaluation reports – kept locally (reviewed reports may be committed later)
+backend/evaluation/results/
+
 # Frontend (React, from Day 1)
 node_modules/
 dist/

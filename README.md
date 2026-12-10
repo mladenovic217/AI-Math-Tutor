@@ -9,6 +9,10 @@ Students type a math problem and choose between two tutoring modes:
 **Languages:** the interface is available in English (default) and Slovenian, with an EN | SL
 switcher (the choice is remembered). The tutor replies in the language of the student's latest
 message; if that is unclear (e.g. only a formula like `2x + 3 = 7`), it uses the interface language.
+In Slovenian it addresses the student informally ("ti") in Socratic mode, explains direct
+solutions in the first-person plural ("delimo", "dobimo"), avoids dual forms ("morava",
+"narediva"), and uses standard school terminology and the decimal comma. The Slovenian wording
+and glossary still need a review by a native speaker.
 
 **Tech stack:** Python + FastAPI (backend), React + Vite (frontend), Gemini API via the official
 `google-genai` SDK (AI model). Math is returned as LaTeX (`$...$`, `$$...$$`); rendering it with
@@ -41,6 +45,7 @@ backend/
     gemini.py          Gemini implementation (the only Gemini-specific code)
     __init__.py        picks the provider named in AI_PROVIDER
   tests/               automated tests (no real AI calls)
+  evaluation/          fixed problem set, automatic checks and a runner for live model comparison
 frontend/
   src/api.js           the only file that talks to the backend
   src/App.jsx          app state: messages, mode, loading, errors
@@ -127,6 +132,33 @@ The tests use fake AI providers and a fake Gemini client. They **never call the 
 API** and never use quota: network access to other computers is blocked during tests.
 
 Frontend checks: `npm run lint` and `npm run build` in `frontend/`.
+
+## Evaluating prompts and models
+
+`backend/evaluation/` contains a fixed set of 20 problems (`problems.json`) in English and
+Slovenian, for both tutoring modes, including language-fallback cases, Socratic follow-up turns,
+a student asking for the answer directly, and incomplete or off-topic questions.
+
+Each reply is checked automatically (`checks.py`): reply language, no praise or filler, only
+`$...$` / `$$...$$` math delimiters, LaTeX final answer with the correct label and a first step
+that does more than repeat the problem (Direct), exactly one question and no revealed answer
+(Socratic), and the decimal comma and no dual forms in Slovenian. The checks catch rule
+violations; the quality of the explanation still needs a manual review. The dual-form check
+uses a fixed word list, so it can miss dual forms that are not on the list.
+
+The runner makes **real API calls** (it uses quota) and is never run by `pytest`:
+
+```bash
+cd backend
+python -m evaluation.run_evaluation --list                    # show problems, no API calls
+python -m evaluation.run_evaluation --smoke                   # 8 representative problems
+python -m evaluation.run_evaluation --smoke --model gemini-3.8-flash
+python -m evaluation.run_evaluation --ids en-direct-linear,sl-direct-fractions
+python -m evaluation.run_evaluation --all                     # all 20 problems
+```
+
+It waits 5 seconds between requests (`--delay`) and records AI errors (e.g. 503) without
+stopping. Reports are written to `backend/evaluation/results/`, which is ignored by Git.
 
 ## API
 
