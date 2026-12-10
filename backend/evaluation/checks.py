@@ -9,7 +9,9 @@ but cannot judge teaching quality – that needs a human review.
 import re
 from dataclasses import dataclass
 
-from prompts import FINAL_ANSWER_LABELS
+from language import detect_language  # the same detector the app uses (re-exported for tests)
+from language import strip_math as _without_math
+from prompts import FINAL_ANSWER_LABELS, LANGUAGE_NOTE_PREFIX
 
 
 @dataclass(frozen=True)
@@ -36,32 +38,6 @@ def final_line(reply: str) -> str:
     return lines[-1] if lines else ""
 
 
-def _without_math(text: str) -> str:
-    return re.sub(r"\$\$.*?\$\$|\$[^$]*\$", " ", text, flags=re.S)
-
-
-_SLOVENIAN_MARKERS = (
-    " je ", " in ", " da ", " na ", " se ", " ali ", " kaj ", " ki ", " za ", " obe ",
-    "enačb", "rešitev", "odgovor", "neznank", "dobimo", "dobiš", "strani", "najprej",
-)
-_ENGLISH_MARKERS = (
-    " the ", " and ", " is ", " we ", " to ", " of ", " what ", " you ", " both ",
-    "equation", "answer", "sides", "solution", "first", "step",
-)
-
-
-def detect_language(text: str) -> str:
-    """Return 'sl', 'en' or 'unknown' using common words and Slovenian letters."""
-    plain = f" {_without_math(text).lower()} "
-    plain = re.sub(r"[^\w\s]", " ", plain)
-    sl_score = sum(plain.count(marker) for marker in _SLOVENIAN_MARKERS)
-    sl_score += sum(plain.count(letter) for letter in "čšž")
-    en_score = sum(plain.count(marker) for marker in _ENGLISH_MARKERS)
-    if sl_score == en_score:
-        return "unknown"
-    return "sl" if sl_score > en_score else "en"
-
-
 PRAISE_PHRASES = (
     "great question", "excellent question", "good question", "welcome",
     "happy to help", "glad to help", "very important",
@@ -81,6 +57,12 @@ def check_language(reply: str, expected: str) -> CheckResult:
 def check_no_praise(reply: str) -> CheckResult:
     found = [phrase for phrase in PRAISE_PHRASES if phrase in reply.lower()]
     return CheckResult("no_praise", not found, f"found: {', '.join(found)}" if found else "")
+
+
+def check_no_note_echo(reply: str) -> CheckResult:
+    # The app's internal language note must never be repeated to the student.
+    found = LANGUAGE_NOTE_PREFIX.lower() in reply.lower()
+    return CheckResult("no_note_echo", not found, "the reply repeats the internal language note" if found else "")
 
 
 def check_latex_delimiters(reply: str) -> CheckResult:
@@ -188,6 +170,7 @@ def run_checks(problem: dict, reply: str) -> list[CheckResult]:
     results = [
         check_language(reply, expected_language),
         check_no_praise(reply),
+        check_no_note_echo(reply),
         check_latex_delimiters(reply),
     ]
     if expected_language == "sl":

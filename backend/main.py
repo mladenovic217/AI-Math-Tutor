@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from config import Settings, get_settings
-from prompts import build_system_prompt
+from prompts import add_language_note, build_system_prompt
 from providers import (
     AIAuthenticationError,
     AIInvalidResponseError,
@@ -145,6 +145,12 @@ def chat(request: ChatRequest, provider: AIProvider | None = Depends(get_ai_prov
 
     system_prompt = build_system_prompt(request.mode, request.ui_language)
     messages = [ChatMessage(role=m.role, content=m.content) for m in request.messages]
+    # Only the copy sent to the AI gets the internal language note, on the latest
+    # message. The request and the reply sent back to the browser stay unchanged.
+    messages[-1] = ChatMessage(
+        role="user",
+        content=add_language_note(messages[-1].content, request.ui_language),
+    )
 
     try:
         reply = provider.generate_reply(system_prompt, messages)

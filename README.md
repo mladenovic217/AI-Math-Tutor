@@ -9,6 +9,11 @@ Students type a math problem and choose between two tutoring modes:
 **Languages:** the interface is available in English (default) and Slovenian, with an EN | SL
 switcher (the choice is remembered). The tutor replies in the language of the student's latest
 message; if that is unclear (e.g. only a formula like `2x + 3 = 7`), it uses the interface language.
+This is decided again for every reply, so switching the language during a conversation works too:
+the backend detects the language of the latest message (`language.py`) and adds a short internal
+note naming the reply language to the copy of that message sent to the AI. The note is never
+shown to the student and never stored in the conversation. Messages in other languages (e.g.
+Croatian) and single short words such as "ja" or "ne" count as unclear.
 In Slovenian it addresses the student informally ("ti") in Socratic mode, explains direct
 solutions in the first-person plural ("delimo", "dobimo"), avoids dual forms ("morava",
 "narediva"), and uses standard school terminology and the decimal comma. The Slovenian wording
@@ -39,6 +44,7 @@ backend/
   main.py              API endpoints, error handling, CORS
   schemas.py           request/response models (the contract with the frontend)
   prompts.py           system prompts: Direct / Socratic, language and LaTeX rules
+  language.py          detects the language of a message (English / Slovenian / unknown)
   config.py            settings from backend/.env
   providers/
     base.py            AIProvider interface + shared error types
@@ -135,11 +141,13 @@ Frontend checks: `npm run lint` and `npm run build` in `frontend/`.
 
 ## Evaluating prompts and models
 
-`backend/evaluation/` contains a fixed set of 20 problems (`problems.json`) in English and
-Slovenian, for both tutoring modes, including language-fallback cases, Socratic follow-up turns,
+`backend/evaluation/` contains a fixed set of 22 problems (`problems.json`) in English and
+Slovenian, for both tutoring modes, including language-fallback cases, a language switch in the
+middle of a conversation, Socratic follow-up turns,
 a student asking for the answer directly, and incomplete or off-topic questions.
 
-Each reply is checked automatically (`checks.py`): reply language, no praise or filler, only
+Each reply is checked automatically (`checks.py`): reply language, no praise or filler, no
+repeated internal language note, only
 `$...$` / `$$...$$` math delimiters, LaTeX final answer with the correct label and a first step
 that does more than repeat the problem (Direct), exactly one question and no revealed answer
 (Socratic), and the decimal comma and no dual forms in Slovenian. The checks catch rule
@@ -154,7 +162,7 @@ python -m evaluation.run_evaluation --list                    # show problems, n
 python -m evaluation.run_evaluation --smoke                   # 8 representative problems
 python -m evaluation.run_evaluation --smoke --model gemini-3.8-flash
 python -m evaluation.run_evaluation --ids en-direct-linear,sl-direct-fractions
-python -m evaluation.run_evaluation --all                     # all 20 problems
+python -m evaluation.run_evaluation --all                     # all 22 problems
 ```
 
 It waits 5 seconds between requests (`--delay`) and records AI errors (e.g. 503) without

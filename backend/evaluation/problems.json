@@ -210,6 +210,36 @@
       "messages": [{"role": "user", "content": "3x + 4 = 19"}],
       "answer_patterns": ["x=5(?![0-9])"],
       "notes": "Formula only, English interface: the reply must fall back to English."
+    },
+    {
+      "id": "sl-socratic-toggle-formula-after-en-history",
+      "mode": "socratic",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [
+        {"role": "user", "content": "Solve 5x - 3 = 17"},
+        {"role": "assistant", "content": "We have $5x - 3 = 17$ and we are looking for $x$. What can you do to both sides of the equation to remove the $-3$?"},
+        {"role": "user", "content": "Add 3 to both sides."},
+        {"role": "assistant", "content": "Correct. What does the equation become after you add $3$ to both sides?"},
+        {"role": "user", "content": "5x = 20"}
+      ],
+      "answer_patterns": ["x=4(?![0-9])"],
+      "notes": "Language toggle: the conversation so far is in English, then the student switches the interface to SL and sends only a formula. The reply must fall back to Slovenian, not continue in English."
+    },
+    {
+      "id": "en-socratic-toggle-en-message-after-sl-history",
+      "mode": "socratic",
+      "ui_language": "sl",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Reši enačbo 3x - 2 = 10"},
+        {"role": "assistant", "content": "Imamo enačbo $3x - 2 = 10$ in iščemo neznanko $x$. Kaj narediš na obeh straneh enačbe, da se znebiš člena $-2$?"},
+        {"role": "user", "content": "Prištejem 2 na obeh straneh."},
+        {"role": "assistant", "content": "Pravilno. Kako se glasi enačba, ko obema stranema prišteješ $2$?"},
+        {"role": "user", "content": "I add 2 to both sides and get 3x = 12."}
+      ],
+      "answer_patterns": ["x=4(?![0-9])"],
+      "notes": "Language toggle: the conversation so far is in Slovenian and the interface is SL, but the latest message is clearly English. The reply must be in English, not continue in Slovenian."
     }
   ]
 }

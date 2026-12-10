@@ -8,6 +8,7 @@ import pytest
 from conftest import FakeProvider
 from evaluation import checks, run_evaluation
 from evaluation.checks import run_checks
+from prompts import add_language_note, build_language_note
 from providers import AIUnavailableError
 
 PROBLEMS = run_evaluation.load_problems()
@@ -66,10 +67,10 @@ def problem(problem_id):
 # --- The problem set ------------------------------------------------------------
 
 
-def test_there_are_20_problems_with_unique_ids():
+def test_there_are_22_problems_with_unique_ids():
     ids = [p["id"] for p in PROBLEMS]
-    assert len(ids) == 20
-    assert len(set(ids)) == 20
+    assert len(ids) == 22
+    assert len(set(ids)) == 22
 
 
 @pytest.mark.parametrize("p", PROBLEMS, ids=lambda p: p["id"])
@@ -97,6 +98,29 @@ def test_problem_set_covers_language_fallback_and_priority():
     assert any(p["ui_language"] != p["expected_language"] for p in PROBLEMS)  # message language wins
     formula_only = [p for p in PROBLEMS if "formula-only" in p["id"]]
     assert {p["ui_language"] for p in formula_only} == {"en", "sl"}
+
+
+def _history_language(p):
+    """Language of the earlier turns (all messages except the latest one)."""
+    return checks.detect_language(" ".join(m["content"] for m in p["messages"][:-1]))
+
+
+def test_toggle_case_formula_after_english_history_falls_back_to_new_ui_language():
+    p = problem("sl-socratic-toggle-formula-after-en-history")
+    assert len([m for m in p["messages"] if m["role"] == "assistant"]) >= 2  # an existing conversation
+    assert _history_language(p) == "en"  # the conversation so far is English
+    assert p["ui_language"] == "sl"  # ... then the interface is switched to SL
+    assert checks.detect_language(p["messages"][-1]["content"]) == "unknown"  # formula only
+    assert p["expected_language"] == "sl"  # the new interface language is the fallback
+
+
+def test_toggle_case_clear_message_language_wins_over_history_and_ui():
+    p = problem("en-socratic-toggle-en-message-after-sl-history")
+    assert len([m for m in p["messages"] if m["role"] == "assistant"]) >= 2
+    assert _history_language(p) == "sl"  # the conversation so far is Slovenian
+    assert p["ui_language"] == "sl"  # and so is the interface
+    assert checks.detect_language(p["messages"][-1]["content"]) == "en"  # latest message is English
+    assert p["expected_language"] == "en"  # the latest message wins
 
 
 def test_smoke_subset_has_6_to_8_representative_problems():
@@ -273,6 +297,18 @@ def test_decimal_comma_problem_has_a_decimal_question_and_answer():
     assert not checks.check_expected_answer("**Končni odgovor:** $x = 3{,}55$", p["answer_patterns"]).passed
 
 
+def test_repeated_internal_note_is_detected():
+    leaked = "Pravilno. [Note from the tutoring app, not from the student: write this whole reply in Slovenian.]"
+    assert not checks.check_no_note_echo(leaked).passed
+    assert not checks.check_no_note_echo("As the note from the tutoring app says, ...").passed
+    assert checks.check_no_note_echo(GOOD_DIRECT_SL).passed
+
+
+def test_note_echo_check_runs_for_every_problem():
+    for problem_id in ("en-direct-linear", "sl-socratic-second-turn-correct"):
+        assert "no_note_echo" in {r.name for r in run_checks(problem(problem_id), "Kaj dobiš?")}
+
+
 def test_skip_checks_removes_checks_that_do_not_apply():
     names = {r.name for r in run_checks(problem("en-direct-incomplete"), "Please give the full equation.")}
     assert "final_answer_label" not in names
@@ -295,9 +331,34 @@ def test_run_problem_sends_prompt_and_conversation_and_checks_reply():
     result = run_evaluation.run_problem(fake, p)
     ((system_prompt, messages),) = fake.calls
     assert "MODE: DIRECT SOLUTION" in system_prompt
-    assert [m.content for m in messages] == [m["content"] for m in p["messages"]]
+    # Same as the app: the latest message carries the internal language note.
+    assert messages[-1].content == add_language_note(p["messages"][-1]["content"], p["ui_language"])
+    assert [m.content for m in messages[:-1]] == [m["content"] for m in p["messages"][:-1]]
     assert result.error_code is None
     assert result.passed == len(result.checks)
+
+
+@pytest.mark.parametrize(
+    ("problem_id", "reply_language"),
+    [
+        ("sl-socratic-toggle-formula-after-en-history", "sl"),  # regression case 1
+        ("en-socratic-toggle-en-message-after-sl-history", "en"),  # regression case 2
+    ],
+)
+def test_runner_sends_the_language_note_for_the_toggle_regression_cases(problem_id, reply_language):
+    fake = FakeProvider(reply="Kaj dobiš?")
+    p = problem(problem_id)
+    run_evaluation.run_problem(fake, p)
+    ((_, messages),) = fake.calls
+    assert messages[-1].content.endswith(build_language_note(reply_language))
+    assert [m.role for m in messages] == [m["role"] for m in p["messages"]]
+
+
+@pytest.mark.parametrize("p", PROBLEMS, ids=lambda p: p["id"])
+def test_every_problem_gets_a_note_in_its_expected_language(p):
+    # The expected reply language of every problem matches what the app tells the model.
+    last = p["messages"][-1]["content"]
+    assert add_language_note(last, p["ui_language"]).endswith(build_language_note(p["expected_language"]))
 
 
 def test_run_problem_records_ai_errors_instead_of_raising():
@@ -311,7 +372,7 @@ def test_select_problems():
     assert len(run_evaluation.select_problems(PROBLEMS, None, smoke=True, run_all=False)) == sum(
         bool(p.get("smoke")) for p in PROBLEMS
     )
-    assert len(run_evaluation.select_problems(PROBLEMS, None, smoke=False, run_all=True)) == 20
+    assert len(run_evaluation.select_problems(PROBLEMS, None, smoke=False, run_all=True)) == 22
     chosen = run_evaluation.select_problems(PROBLEMS, ["en-direct-linear"], smoke=False, run_all=False)
     assert [p["id"] for p in chosen] == ["en-direct-linear"]
 

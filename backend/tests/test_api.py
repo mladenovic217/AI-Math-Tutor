@@ -6,7 +6,8 @@ No real AI calls: the provider is replaced by FakeProvider (see conftest.py).
 import pytest
 
 from conftest import FAKE_API_KEY
-from prompts import build_system_prompt
+from evaluation.run_evaluation import load_problems
+from prompts import LANGUAGE_NOTE_PREFIX, add_language_note, build_language_note, build_system_prompt
 from providers import (
     AIAuthenticationError,
     AIInvalidResponseError,
@@ -90,14 +91,126 @@ def test_whole_conversation_is_passed_to_provider_in_order(client, fake_provider
     ]
     client.post("/api/chat", json=chat_body(mode="socratic", ui_language="sl", messages=messages))
     (_, received) = fake_provider.calls[0]
-    assert received == [ChatMessage(m["role"], m["content"]) for m in messages]
+    # Same messages, roles and order; only the latest one also carries the language note.
+    assert received[:-1] == [ChatMessage(m["role"], m["content"]) for m in messages[:-1]]
+    assert received[-1] == ChatMessage("user", add_language_note("Odštejem 3", "sl"))
 
 
 def test_slovenian_characters_and_latex_survive_the_round_trip(client, fake_provider):
     fake_provider.reply = r"Končni odgovor: **$x = \frac{4}{2} = 2$** – čšž"
     response = client.post("/api/chat", json=chat_body("Reši $2x + 3 = 7$ čšž", ui_language="sl"))
     assert response.json()["reply"] == fake_provider.reply
-    assert fake_provider.calls[0][1][0].content == "Reši $2x + 3 = 7$ čšž"
+    assert fake_provider.calls[0][1][0].content.startswith("Reši $2x + 3 = 7$ čšž\n\n")
+
+
+# --- Internal language note (provider copy of the latest message only) ---------------
+
+NOTE_EN = build_language_note("en")
+NOTE_SL = build_language_note("sl")
+
+
+def sent_text(fake_provider, call=-1):
+    """The latest message as the AI provider received it."""
+    return fake_provider.calls[call][1][-1].content
+
+
+def test_note_is_added_only_to_the_latest_message_sent_to_the_provider(client, fake_provider):
+    messages = [
+        {"role": "user", "content": "Solve 5x - 3 = 17"},
+        {"role": "assistant", "content": "What can you add to both sides?"},
+        {"role": "user", "content": "5x = 20"},
+    ]
+    client.post("/api/chat", json=chat_body(mode="socratic", ui_language="sl", messages=messages))
+    (_, received) = fake_provider.calls[0]
+    assert len(received) == 3
+    assert [m.role for m in received] == ["user", "assistant", "user"]
+    assert received[0].content == "Solve 5x - 3 = 17"  # earlier messages untouched
+    assert received[1].content == "What can you add to both sides?"
+    assert received[2].content == f"5x = 20\n\n{NOTE_SL}"  # original text first, unchanged
+
+
+def test_note_is_never_sent_back_to_the_browser(client, fake_provider):
+    response = client.post("/api/chat", json=chat_body("5x = 20", ui_language="sl"))
+    assert response.json() == {"reply": "Fake tutor reply with $x = 2$"}  # API contract unchanged
+    assert LANGUAGE_NOTE_PREFIX not in response.text
+
+
+def test_exactly_one_note_per_request_over_a_whole_conversation(client, fake_provider):
+    # Simulates the browser: it keeps the student's ORIGINAL texts and resends them.
+    history = []
+    for student_text, ui_language in [("Solve 5x - 3 = 17", "en"), ("Add 3", "sl"), ("5x = 20", "en")]:
+        history.append({"role": "user", "content": student_text})
+        client.post("/api/chat", json=chat_body(mode="socratic", ui_language=ui_language, messages=history))
+        history.append({"role": "assistant", "content": "Next question?"})
+    for _, received in fake_provider.calls:
+        assert sum(LANGUAGE_NOTE_PREFIX in m.content for m in received) == 1
+        assert LANGUAGE_NOTE_PREFIX in received[-1].content
+
+
+def test_note_does_not_count_toward_the_message_length_limit(client, fake_provider):
+    response = client.post("/api/chat", json=chat_body("x" * 4000))
+    assert response.status_code == 200
+    assert sent_text(fake_provider).startswith("x" * 4000)
+
+
+@pytest.mark.parametrize("mode", ["direct", "socratic"])
+def test_both_modes_get_the_note_and_keep_their_system_prompt(client, fake_provider, mode):
+    client.post("/api/chat", json=chat_body("2x + 3 = 7", mode=mode, ui_language="sl"))
+    system_prompt, _ = fake_provider.calls[0]
+    assert system_prompt == build_system_prompt(mode, "sl")
+    assert sent_text(fake_provider).endswith(NOTE_SL)
+
+
+# The four required combinations: message language first, UI language only as fallback.
+@pytest.mark.parametrize(
+    ("ui_language", "student_text", "note"),
+    [
+        ("en", "5x = 20", NOTE_EN),  # UI English + formula -> English
+        ("sl", "5x = 20", NOTE_SL),  # UI Slovenian + formula -> Slovenian
+        ("sl", "I add 2 to both sides and get 3x = 12.", NOTE_EN),  # UI SL + clear English -> English
+        ("en", "Prištejem 2 na obeh straneh.", NOTE_SL),  # UI EN + clear Slovenian -> Slovenian
+    ],
+)
+def test_reply_language_note(client, fake_provider, ui_language, student_text, note):
+    client.post("/api/chat", json=chat_body(student_text, ui_language=ui_language))
+    assert sent_text(fake_provider) == f"{student_text}\n\n{note}"
+
+
+def test_repeated_toggling_within_one_conversation(client, fake_provider):
+    messages = [
+        {"role": "user", "content": "Solve 5x - 3 = 17"},
+        {"role": "assistant", "content": "What can you add to both sides?"},
+        {"role": "user", "content": "5x = 20"},  # formula only: follows the toggle
+    ]
+    toggles = ["en", "sl", "en", "sl", "sl", "en"]
+    for ui_language in toggles:
+        client.post("/api/chat", json=chat_body(mode="socratic", ui_language=ui_language, messages=messages))
+    expected = [NOTE_EN if ui == "en" else NOTE_SL for ui in toggles]
+    assert [sent_text(fake_provider, i).split("\n\n")[-1] for i in range(len(toggles))] == expected
+
+
+@pytest.mark.parametrize(
+    ("student_text", "note"),
+    [("I add 2 to both sides and get 3x = 12.", NOTE_EN), ("Prištejem 2 na obeh straneh.", NOTE_SL)],
+)
+def test_clear_message_language_wins_whatever_the_toggle_shows(client, fake_provider, student_text, note):
+    for ui_language in ["en", "sl", "en", "sl"]:
+        client.post("/api/chat", json=chat_body(student_text, mode="socratic", ui_language=ui_language))
+    assert all(sent_text(fake_provider, i).endswith(note) for i in range(4))
+
+
+@pytest.mark.parametrize(
+    ("problem_id", "note"),
+    [
+        ("sl-socratic-toggle-formula-after-en-history", NOTE_SL),  # regression case 1
+        ("en-socratic-toggle-en-message-after-sl-history", NOTE_EN),  # regression case 2
+    ],
+)
+def test_language_toggle_regression_cases_through_the_api(client, fake_provider, problem_id, note):
+    problem = next(p for p in load_problems() if p["id"] == problem_id)
+    body = chat_body(mode=problem["mode"], ui_language=problem["ui_language"], messages=problem["messages"])
+    assert client.post("/api/chat", json=body).status_code == 200
+    assert sent_text(fake_provider) == f"{problem['messages'][-1]['content']}\n\n{note}"
 
 
 # --- Request validation ------------------------------------------------------
