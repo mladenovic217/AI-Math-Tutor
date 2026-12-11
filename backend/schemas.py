@@ -45,11 +45,23 @@ class ChatRequest(BaseModel):
     messages: list[Message] = Field(min_length=1, max_length=MAX_MESSAGES)
 
 
+class Verification(BaseModel):
+    """Independent SymPy check of the reply's final answer (verification/)."""
+
+    # verified: the final answer is correct; mismatch: it is wrong;
+    # unsupported: this problem or answer cannot be checked (yet).
+    status: Literal["verified", "mismatch", "unsupported"]
+    # Short code saying why, e.g. "answer_differs" or "not_direct_mode"; null if verified.
+    reason: str | None = None
+
+
 class ChatResponse(BaseModel):
     reply: str
     # True if the AI stopped before the end of its answer (e.g. it hit the maximum
     # length). The frontend then tells the student the answer is incomplete.
     incomplete: bool = False
+    # Added in Phase 1. Clients that do not know this field can ignore it.
+    verification: Verification = Verification(status="unsupported", reason=None)
 
 
 class HealthResponse(BaseModel):

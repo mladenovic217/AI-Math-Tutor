@@ -306,7 +306,11 @@ def test_chat_through_real_gemini_provider(app_with_fake_gemini, fake_genai):
         json={"mode": "socratic", "ui_language": "sl", "messages": [{"role": "user", "content": "Reši 2x + 3 = 7"}]},
     )
     assert response.status_code == 200
-    assert response.json() == {"reply": LATEX_REPLY, "incomplete": False}
+    assert response.json() == {
+        "reply": LATEX_REPLY,
+        "incomplete": False,
+        "verification": {"status": "unsupported", "reason": "not_direct_mode"},
+    }
     (call,) = fake_genai.instances[0].models.calls
     assert "MODE: SOCRATIC TUTORING" in call["config"].system_instruction
     assert "reply in Slovenian" in call["config"].system_instruction
@@ -320,7 +324,11 @@ def test_cut_off_gemini_reply_reaches_browser_marked_incomplete(app_with_fake_ge
     )
     response = app_with_fake_gemini.post("/api/chat", json=body)
     assert response.status_code == 200
-    assert response.json() == {"reply": "Step 1: $1 + 1", "incomplete": True}
+    assert response.json() == {
+        "reply": "Step 1: $1 + 1",
+        "incomplete": True,
+        "verification": {"status": "unsupported", "reason": "incomplete_reply"},
+    }
 
 
 def test_gemini_client_is_reused_between_requests(app_with_fake_gemini, fake_genai):

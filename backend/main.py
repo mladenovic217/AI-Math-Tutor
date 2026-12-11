@@ -29,7 +29,9 @@ from schemas import (
     ChatResponse,
     ErrorResponse,
     HealthResponse,
+    Verification,
 )
+from verification import verify_chat_reply
 
 logger = logging.getLogger("ai_math_tutor")
 
@@ -218,5 +220,22 @@ def chat(request: ChatRequest, provider: AIProvider | None = Depends(get_ai_prov
         logger.exception("Unexpected error while generating an AI reply")
         raise AIProviderError(f"Unexpected error: {type(error).__name__}") from error
 
+    # Check the final answer with SymPy. Uses the student's own text (without the
+    # language note). Never raises: problems it cannot check are "unsupported".
+    result = verify_chat_reply(
+        request.mode,
+        request.messages[-1].content,
+        reply.text,
+        incomplete=reply.incomplete,
+        first_student_message=sum(m.role == "user" for m in request.messages) == 1,
+    )
+    # Status and reason only: the student's math is not logged.
+    log = logger.warning if result.status == "mismatch" else logger.info
+    log("Answer verification: %s (%s)", result.status, result.reason or "-")
+
     # incomplete: the reply was cut off; the frontend tells the student (the provider logs it).
-    return ChatResponse(reply=reply.text, incomplete=reply.incomplete)
+    return ChatResponse(
+        reply=reply.text,
+        incomplete=reply.incomplete,
+        verification=Verification(status=result.status, reason=result.reason),
+    )

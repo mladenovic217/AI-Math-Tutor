@@ -5,3 +5,5 @@ google-genai==3.8.0
 # providers/gemini.py catches httpx network errors. google-genai sends requests with
 # httpx2 and only uses httpx if it is installed, so httpx must be listed here.
 httpx==0.29.0
+# Independent checking of final answers (verification/). Pure Python; installs mpmath.
+sympy==1.14.0

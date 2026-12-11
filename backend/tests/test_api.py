@@ -58,7 +58,13 @@ def test_health_when_ai_is_not_configured(client_without_ai):
 def test_chat_uses_system_prompt_for_mode_and_language(client, fake_provider, mode, ui_language):
     response = client.post("/api/chat", json=chat_body(mode=mode, ui_language=ui_language))
     assert response.status_code == 200
-    assert response.json() == {"reply": "Fake tutor reply with $x = 2$", "incomplete": False}
+    # The fake reply has no "Final answer:" line, so it cannot be verified.
+    reason = "no_final_answer" if mode == "direct" else "not_direct_mode"
+    assert response.json() == {
+        "reply": "Fake tutor reply with $x = 2$",
+        "incomplete": False,
+        "verification": {"status": "unsupported", "reason": reason},
+    }
     ((system_prompt, _),) = fake_provider.calls
     assert system_prompt == build_system_prompt(mode, ui_language)
 
@@ -133,7 +139,11 @@ def test_note_is_added_only_to_the_latest_message_sent_to_the_provider(client, f
 
 def test_note_is_never_sent_back_to_the_browser(client, fake_provider):
     response = client.post("/api/chat", json=chat_body("5x = 20", ui_language="sl"))
-    assert response.json() == {"reply": "Fake tutor reply with $x = 2$", "incomplete": False}
+    assert response.json() == {
+        "reply": "Fake tutor reply with $x = 2$",
+        "incomplete": False,
+        "verification": {"status": "unsupported", "reason": "no_final_answer"},
+    }
     assert LANGUAGE_NOTE_PREFIX not in response.text
 
 
@@ -339,7 +349,11 @@ def test_incomplete_reply_is_marked_for_the_browser(client, fake_provider):
     fake_provider.incomplete = True
     response = client.post("/api/chat", json=chat_body())
     assert response.status_code == 200
-    assert response.json() == {"reply": "Fake tutor reply with $x = 2$", "incomplete": True}
+    assert response.json() == {
+        "reply": "Fake tutor reply with $x = 2$",
+        "incomplete": True,
+        "verification": {"status": "unsupported", "reason": "incomplete_reply"},
+    }
 
 
 # --- Missing API key ----------------------------------------------------------
@@ -423,3 +437,94 @@ def test_cors_header_present_on_success_and_error_responses(client, fake_provide
     fake_provider.error = error
     response = client.post("/api/chat", json=chat_body(), headers={"Origin": REACT_ORIGIN})
     assert response.headers["access-control-allow-origin"] == REACT_ORIGIN
+
+
+# --- Answer verification with SymPy (Phase 1) ------------------------------------------
+
+
+def test_correct_direct_answer_is_verified(client, fake_provider):
+    fake_provider.reply = "1. Subtract $3$ from both sides.\n\n**Final answer:** $x = 2$"
+    response = client.post("/api/chat", json=chat_body("Solve 2x + 3 = 7"))
+    assert response.status_code == 200
+    assert response.json() == {
+        "reply": fake_provider.reply,
+        "incomplete": False,
+        "verification": {"status": "verified", "reason": None},
+    }
+
+
+def test_wrong_direct_answer_is_a_mismatch(client, fake_provider, caplog):
+    fake_provider.reply = "1. Subtract $3$ from both sides.\n\n**Final answer:** $x = 3$"
+    response = client.post("/api/chat", json=chat_body("Solve 2x + 3 = 7"))
+    assert response.status_code == 200
+    assert response.json()["verification"] == {"status": "mismatch", "reason": "answer_differs"}
+    # The reply itself is still returned unchanged.
+    assert response.json()["reply"] == fake_provider.reply
+    # Logged without the student's math.
+    assert "Answer verification: mismatch (answer_differs)" in caplog.text
+    assert "2x + 3" not in caplog.text
+
+
+def test_slovenian_direct_answer_is_verified(client, fake_provider):
+    fake_provider.reply = "1. Obe strani delimo z $0{,}5$.\n\n**Končni odgovor:** $x = 3{,}5$"
+    response = client.post("/api/chat", json=chat_body("Reši enačbo 0,5x = 1,75", ui_language="sl"))
+    assert response.json()["verification"] == {"status": "verified", "reason": None}
+
+
+def test_verification_uses_the_student_text_without_the_language_note(client, fake_provider):
+    # The note added for the AI ("[Note from the tutoring app...]") must not make
+    # the problem unrecognizable.
+    fake_provider.reply = "**Final answer:** $x = 2$"
+    response = client.post("/api/chat", json=chat_body("Solve 2x + 3 = 7", ui_language="sl"))
+    assert response.json()["verification"]["status"] == "verified"
+
+
+def test_socratic_reply_is_never_verified_even_with_an_answer(client, fake_provider):
+    fake_provider.reply = "**Final answer:** $x = 2$"
+    response = client.post("/api/chat", json=chat_body("Solve 2x + 3 = 7", mode="socratic"))
+    assert response.json()["verification"] == {"status": "unsupported", "reason": "not_direct_mode"}
+
+
+def test_verification_never_reveals_the_expected_answer(client, fake_provider):
+    fake_provider.reply = "**Final answer:** $x = 3$"
+    response = client.post("/api/chat", json=chat_body("Solve 2x + 3 = 7"))
+    assert set(response.json()["verification"]) == {"status", "reason"}
+
+
+def test_verification_crash_never_breaks_the_reply(client, fake_provider, monkeypatch):
+    import verification.verifier as verifier
+
+    def crash(message):
+        raise RuntimeError("bug in verification")
+
+    monkeypatch.setattr(verifier, "read_problem", crash)
+    fake_provider.reply = "**Final answer:** $x = 2$"
+    response = client.post("/api/chat", json=chat_body("Solve 2x + 3 = 7"))
+    assert response.status_code == 200
+    assert response.json()["verification"] == {"status": "unsupported", "reason": "internal_error"}
+
+
+def test_follow_up_message_in_direct_mode_is_not_verified(client, fake_provider):
+    # Review finding H2: "x = 2" after a quadratic is a step, not a new problem.
+    fake_provider.reply = r"**Final answer:** $x_1 = 2,\ x_2 = 3$"
+    messages = [
+        {"role": "user", "content": "Solve x^2 - 5x + 6 = 0"},
+        {"role": "assistant", "content": r"**Final answer:** $x_1 = 2,\ x_2 = 3$"},
+        {"role": "user", "content": "x = 2"},
+    ]
+    response = client.post("/api/chat", json=chat_body(messages=messages))
+    assert response.status_code == 200
+    assert response.json()["verification"] == {"status": "unsupported", "reason": "follow_up_message"}
+
+
+def test_first_message_of_a_direct_conversation_is_verified(client, fake_provider):
+    fake_provider.reply = r"**Final answer:** $x_1 = 2,\ x_2 = 3$"
+    response = client.post("/api/chat", json=chat_body("Solve x^2 - 5x + 6 = 0"))
+    assert response.json()["verification"] == {"status": "verified", "reason": None}
+
+
+def test_ambiguous_final_line_through_the_api_is_unsupported(client, fake_provider):
+    # Review finding H3: a check written on the final-answer line.
+    fake_provider.reply = r"**Final answer:** $x = 2$ (check: $2 \cdot 2 + 3 = 7$)"
+    response = client.post("/api/chat", json=chat_body("Solve 2x + 3 = 7"))
+    assert response.json()["verification"]["status"] == "unsupported"
