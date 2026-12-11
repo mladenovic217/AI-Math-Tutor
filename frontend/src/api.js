@@ -1,3 +1,5 @@
+import { toRequestMessages } from './conversation.js'
+
 // The only file that talks to the backend.
 // The address can be changed with VITE_API_URL (e.g. in a frontend/.env file).
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
@@ -13,7 +15,7 @@ export class OfflineError extends Error {}
 export class TimeoutError extends Error {}
 
 // The server answered with an error. `code` is the backend's short error code,
-// e.g. "rate_limited" (see backend/main.py), or null if there was none.
+// e.g. "rate_limited" or "conversation_too_long" (see backend/main.py), or null.
 export class ApiError extends Error {
   constructor(status, code) {
     super(`Backend error: HTTP ${status}${code ? ` (${code})` : ''}`)
@@ -60,15 +62,17 @@ export async function checkHealth() {
   }
 }
 
-// Sends the whole conversation and returns the tutor's reply text, unchanged
-// (math stays as LaTeX, e.g. "$x = 2$", ready for KaTeX on Day 4).
-// messages: [{ role: "user" | "assistant", content: "..." }, ...]
+// Sends the conversation and returns { reply, incomplete }.
+// reply: the tutor's text, unchanged (math stays as LaTeX, e.g. "$x = 2$").
+// incomplete: true if the AI stopped before the end of its answer.
+// messages: [{ role: "user" | "assistant", content: "...", ... }, ...]; extra
+// fields are not sent, and a very long conversation is shortened (conversation.js).
 export async function sendChat({ mode, uiLanguage, messages }) {
   const data = await request('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode, ui_language: uiLanguage, messages }),
+    body: JSON.stringify({ mode, ui_language: uiLanguage, messages: toRequestMessages(messages) }),
     timeoutMs: CHAT_TIMEOUT_MS,
   })
-  return data.reply
+  return { reply: data.reply, incomplete: data.incomplete === true }
 }

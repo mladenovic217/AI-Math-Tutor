@@ -19,6 +19,8 @@ _PLACEHOLDER_KEYS = {"", "your-gemini-api-key-here"}
 DEFAULT_AI_PROVIDER = "gemini"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 DEFAULT_AI_TIMEOUT_SECONDS = 45.0
+# The Vite dev server. A deployed frontend sets CORS_ORIGINS instead.
+DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,8 @@ class Settings:
     gemini_api_key: str = field(repr=False)
     gemini_model: str
     ai_timeout_seconds: float
+    # Web addresses (origins) whose pages may call this API from a browser.
+    cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
 
     @property
     def ai_configured(self) -> bool:
@@ -52,6 +56,24 @@ def _read_timeout() -> float:
     return value
 
 
+def _read_cors_origins() -> tuple[str, ...]:
+    """CORS_ORIGINS: a comma-separated list, e.g. "https://tutor.example.com".
+
+    Each entry must be a full origin (scheme + host [+ port]), without a path.
+    "*" is refused on purpose: any website could then use this API (and its quota).
+    """
+    raw = os.getenv("CORS_ORIGINS", "").strip()
+    if not raw:
+        return DEFAULT_CORS_ORIGINS
+    origins = tuple(origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip())
+    for origin in origins:
+        if origin == "*":
+            raise ValueError("CORS_ORIGINS must list specific origins, not '*'")
+        if not origin.startswith(("http://", "https://")) or "/" in origin.split("://", 1)[1]:
+            raise ValueError(f"CORS_ORIGINS entries must look like https://example.com, got {origin!r}")
+    return origins
+
+
 def load_settings() -> Settings:
     """Read settings from backend/.env and the environment.
 
@@ -63,6 +85,7 @@ def load_settings() -> Settings:
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL,
         ai_timeout_seconds=_read_timeout(),
+        cors_origins=_read_cors_origins(),
     )
 
 

@@ -397,6 +397,18 @@ def test_report_contains_summary_replies_and_errors(tmp_path):
     assert "Manual review" in text
 
 
+
+def test_cut_off_reply_is_flagged_in_the_result_and_report(tmp_path):
+    cut = run_evaluation.run_problem(
+        FakeProvider(reply=GOOD_DIRECT_SL, incomplete=True), problem("sl-direct-decimal-comma")
+    )
+    complete = run_evaluation.run_problem(FakeProvider(reply=GOOD_DIRECT_SL), problem("sl-direct-decimal-comma"))
+    assert cut.incomplete is True
+    assert complete.incomplete is False
+    path = tmp_path / "report.md"
+    run_evaluation.write_report([cut], "fake-model", path)
+    assert "(cut off)" in path.read_text(encoding="utf-8")
+
 def test_list_option_makes_no_api_calls(capsys, monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("--list must not create a provider")

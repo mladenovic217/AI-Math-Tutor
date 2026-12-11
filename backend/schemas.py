@@ -6,12 +6,34 @@ rejects anything else with a clear error (status 422).
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticCustomError
+
+# Limits of one request. The frontend (src/conversation.js) uses the same numbers.
+# A student types at most 4000 characters (the input box enforces it too).
+MAX_STUDENT_MESSAGE_CHARS = 4000
+# Tutor replies come back in the conversation history and can be much longer than
+# what a student types (a full solution with a check). They must never make the
+# next request fail, so their limit is far higher.
+MAX_TUTOR_MESSAGE_CHARS = 32000
+# The most messages one request may contain. Longer conversations are shortened
+# by the frontend before sending (it keeps the original problem and the latest turns).
+MAX_MESSAGES = 50
 
 
 class Message(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=4000)
+    content: str = Field(min_length=1, max_length=MAX_TUTOR_MESSAGE_CHARS)
+
+    @model_validator(mode="after")
+    def _limit_student_messages(self) -> "Message":
+        if self.role == "user" and len(self.content) > MAX_STUDENT_MESSAGE_CHARS:
+            raise PydanticCustomError(
+                "message_too_long",
+                "A student message can have at most {max_chars} characters",
+                {"max_chars": MAX_STUDENT_MESSAGE_CHARS},
+            )
+        return self
 
 
 class ChatRequest(BaseModel):
@@ -20,11 +42,14 @@ class ChatRequest(BaseModel):
     # of the student's latest message (see prompts.py).
     ui_language: Literal["en", "sl"] = "en"
     # The whole conversation so far, oldest message first.
-    messages: list[Message] = Field(min_length=1, max_length=50)
+    messages: list[Message] = Field(min_length=1, max_length=MAX_MESSAGES)
 
 
 class ChatResponse(BaseModel):
     reply: str
+    # True if the AI stopped before the end of its answer (e.g. it hit the maximum
+    # length). The frontend then tells the student the answer is incomplete.
+    incomplete: bool = False
 
 
 class HealthResponse(BaseModel):
@@ -34,7 +59,8 @@ class HealthResponse(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    # Short, stable code the frontend translates, e.g. "rate_limited".
+    # Short, stable code the frontend translates, e.g. "rate_limited" or
+    # "conversation_too_long".
     code: str
     # Short English description for developers. Never contains secrets.
     detail: str

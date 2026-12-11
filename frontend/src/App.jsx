@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, checkHealth, OfflineError, sendChat, TimeoutError } from './api.js'
+import { createMessage } from './conversation.js'
 import { useLanguage } from './i18n/LanguageContext.jsx'
 import Header from './components/Header.jsx'
 import ModeSelector from './components/ModeSelector.jsx'
@@ -18,6 +19,9 @@ const ERROR_MESSAGE_KEYS = {
   ai_timeout: 'errorTimeout',
   ai_unavailable: 'errorUnavailable',
   invalid_ai_response: 'errorInvalidResponse',
+  message_too_long: 'errorMessageTooLong',
+  conversation_too_long: 'errorConversationTooLong',
+  invalid_request: 'errorInvalidRequest',
 }
 
 // Error codes meaning the AI cannot work until the server is set up correctly.
@@ -28,7 +32,7 @@ function App() {
 
   // --- State: the data that changes while the app is running ---
   const [mode, setMode] = useState('direct') // "direct" | "socratic"
-  const [messages, setMessages] = useState([]) // [{ role, content }]
+  const [messages, setMessages] = useState([]) // [{ id, role, content, incomplete? }]
   const [draft, setDraft] = useState('') // text currently in the input box
   const [isLoading, setIsLoading] = useState(false)
   const [errorKey, setErrorKey] = useState(null) // translation key of the error
@@ -67,15 +71,15 @@ function App() {
     const text = (fromExample ? problemText : draft).trim()
     if (!text || isLoading) return
 
-    const newMessages = [...messages, { role: 'user', content: text }]
+    const newMessages = [...messages, createMessage('user', text)]
     setMessages(newMessages) // show the student's message immediately
     if (!fromExample) setDraft('') // an example leaves the student's own draft alone
     setErrorKey(null)
     setIsLoading(true)
 
     try {
-      const reply = await sendChat({ mode, uiLanguage: language, messages: newMessages })
-      setMessages([...newMessages, { role: 'assistant', content: reply }])
+      const { reply, incomplete } = await sendChat({ mode, uiLanguage: language, messages: newMessages })
+      setMessages([...newMessages, createMessage('assistant', reply, incomplete ? { incomplete } : {})])
       setBackendStatus('online')
     } catch (error) {
       // Undo: remove the unsent message and put the text back in the input box.

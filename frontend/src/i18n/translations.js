@@ -58,6 +58,13 @@ export const translations = {
     errorUnavailable: 'The AI tutor is temporarily unavailable. Please try again in a moment.',
     errorInvalidResponse:
       'The tutor could not answer this question. Please try rephrasing it.',
+    errorMessageTooLong: 'This message is too long. Please shorten it and try again.',
+    errorConversationTooLong:
+      'This conversation has become too long for the tutor. Please start a new problem.',
+    errorInvalidRequest:
+      'The tutor could not process this request. Please start a new problem and try again.',
+    replyIncomplete:
+      'This answer was cut off before the end. Ask the tutor to continue, or ask for a shorter explanation.',
   },
   sl: {
     appTitle: 'AI Math Tutor',
@@ -112,6 +119,12 @@ export const translations = {
     errorUnavailable: 'Inštruktor z umetno inteligenco trenutno ni na voljo. Poskusi znova čez trenutek.',
     errorInvalidResponse:
       'Inštruktor na to vprašanje ni mogel odgovoriti. Poskusi ga zastaviti drugače.',
+    errorMessageTooLong: 'Sporočilo je predolgo. Skrajšaj ga in poskusi znova.',
+    errorConversationTooLong: 'Pogovor je postal za inštruktorja predolg. Začni novo nalogo.',
+    errorInvalidRequest:
+      'Inštruktor te zahteve ni mogel obdelati. Začni novo nalogo in poskusi znova.',
+    replyIncomplete:
+      'Odgovor se je prekinil pred koncem. Prosi inštruktorja, naj nadaljuje, ali prosi za krajšo razlago.',
   },
 }
 

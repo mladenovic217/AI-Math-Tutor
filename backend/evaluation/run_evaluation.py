@@ -37,6 +37,8 @@ class ProblemResult:
     error_code: str | None
     seconds: float
     checks: list[CheckResult]
+    # True if the model stopped before the end of its answer (e.g. maximum length).
+    incomplete: bool = False
 
     @property
     def passed(self) -> int:
@@ -72,7 +74,8 @@ def run_problem(provider: AIProvider, problem: dict) -> ProblemResult:
         reply = provider.generate_reply(system_prompt, messages)
     except AIProviderError as error:
         return ProblemResult(problem, None, error.error_code, time.monotonic() - started, [])
-    return ProblemResult(problem, reply, None, time.monotonic() - started, run_checks(problem, reply))
+    seconds = time.monotonic() - started
+    return ProblemResult(problem, reply.text, None, seconds, run_checks(problem, reply.text), reply.incomplete)
 
 
 def write_report(results: list[ProblemResult], model: str, path: Path) -> None:
@@ -97,6 +100,8 @@ def write_report(results: list[ProblemResult], model: str, path: Path) -> None:
         else:
             result = f"{r.passed}/{len(r.checks)}"
             failed = ", ".join(c.name for c in r.checks if not c.passed) or "–"
+            if r.incomplete:
+                result += " (cut off)"
         lines.append(f"| `{p['id']}` | {p['mode']} | {p['expected_language']} | {result} | {r.seconds:.1f}s | {failed} |")
 
     for r in results:
@@ -108,6 +113,8 @@ def write_report(results: list[ProblemResult], model: str, path: Path) -> None:
             lines.append(f"> ERROR: `{r.error_code}`")
         else:
             lines += [f"> {line}" if line else ">" for line in r.reply.splitlines()]
+            if r.incomplete:
+                lines += ["", "**Warning:** the model stopped before the end of this reply (cut off)."]
             lines += ["", "**Checks:**", ""]
             for c in r.checks:
                 mark = "✅" if c.passed else "❌"

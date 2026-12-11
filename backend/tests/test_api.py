@@ -7,6 +7,8 @@ import pytest
 
 from conftest import FAKE_API_KEY
 from evaluation.run_evaluation import load_problems
+from main import VALIDATION_ERROR_DETAILS
+from schemas import MAX_MESSAGES, MAX_STUDENT_MESSAGE_CHARS, MAX_TUTOR_MESSAGE_CHARS
 from prompts import LANGUAGE_NOTE_PREFIX, add_language_note, build_language_note, build_system_prompt
 from providers import (
     AIAuthenticationError,
@@ -56,7 +58,7 @@ def test_health_when_ai_is_not_configured(client_without_ai):
 def test_chat_uses_system_prompt_for_mode_and_language(client, fake_provider, mode, ui_language):
     response = client.post("/api/chat", json=chat_body(mode=mode, ui_language=ui_language))
     assert response.status_code == 200
-    assert response.json() == {"reply": "Fake tutor reply with $x = 2$"}
+    assert response.json() == {"reply": "Fake tutor reply with $x = 2$", "incomplete": False}
     ((system_prompt, _),) = fake_provider.calls
     assert system_prompt == build_system_prompt(mode, ui_language)
 
@@ -131,7 +133,7 @@ def test_note_is_added_only_to_the_latest_message_sent_to_the_provider(client, f
 
 def test_note_is_never_sent_back_to_the_browser(client, fake_provider):
     response = client.post("/api/chat", json=chat_body("5x = 20", ui_language="sl"))
-    assert response.json() == {"reply": "Fake tutor reply with $x = 2$"}  # API contract unchanged
+    assert response.json() == {"reply": "Fake tutor reply with $x = 2$", "incomplete": False}
     assert LANGUAGE_NOTE_PREFIX not in response.text
 
 
@@ -241,7 +243,103 @@ def test_last_message_must_come_from_user(client, fake_provider):
     messages = [{"role": "user", "content": "1+1"}, {"role": "assistant", "content": "2"}]
     response = client.post("/api/chat", json=chat_body(messages=messages))
     assert response.status_code == 400
+    assert response.json()["code"] == "invalid_request"
     assert fake_provider.calls == []
+
+
+# --- Limits: long replies, long conversations, clear error codes (Phase 0A) ------
+
+
+def conversation(turns, tutor_reply="Next step?"):
+    """A valid alternating conversation that ends with a student message."""
+    messages = []
+    for i in range(turns):
+        messages.append({"role": "user", "content": f"Step {i}"})
+        messages.append({"role": "assistant", "content": tutor_reply})
+    messages.append({"role": "user", "content": "My answer"})
+    return messages
+
+
+def test_long_tutor_reply_in_history_does_not_break_the_next_request(client, fake_provider):
+    # Regression: tutor replies used to share the student's 4000-character limit,
+    # so the turn after a long Direct solution failed with 422.
+    long_solution = "1. Step with $x$.\n" * 700  # about 12,600 characters
+    assert len(long_solution) > 4000
+    response = client.post("/api/chat", json=chat_body(messages=conversation(1, long_solution)))
+    assert response.status_code == 200
+    assert fake_provider.calls[0][1][1].content == long_solution
+
+
+def test_tutor_message_at_the_limit_is_accepted(client):
+    body = chat_body(messages=conversation(1, "x" * MAX_TUTOR_MESSAGE_CHARS))
+    assert client.post("/api/chat", json=body).status_code == 200
+
+
+def test_tutor_message_over_the_limit_is_rejected_with_code(client, fake_provider):
+    response = client.post("/api/chat", json=chat_body(messages=conversation(1, "x" * (MAX_TUTOR_MESSAGE_CHARS + 1))))
+    assert response.status_code == 422
+    assert response.json() == {"code": "message_too_long", "detail": VALIDATION_ERROR_DETAILS["message_too_long"]}
+    assert fake_provider.calls == []
+
+
+def test_student_message_limit_is_unchanged(client, fake_provider):
+    ok = client.post("/api/chat", json=chat_body("x" * MAX_STUDENT_MESSAGE_CHARS))
+    assert ok.status_code == 200
+    response = client.post("/api/chat", json=chat_body("x" * (MAX_STUDENT_MESSAGE_CHARS + 1)))
+    assert response.status_code == 422
+    assert response.json()["code"] == "message_too_long"
+    assert len(fake_provider.calls) == 1
+
+
+def test_earlier_student_message_over_the_limit_is_rejected(client):
+    messages = conversation(1)
+    messages[0]["content"] = "x" * (MAX_STUDENT_MESSAGE_CHARS + 1)
+    response = client.post("/api/chat", json=chat_body(messages=messages))
+    assert response.json()["code"] == "message_too_long"
+
+
+def test_conversation_at_the_message_limit_is_accepted(client):
+    longest_alternating = conversation((MAX_MESSAGES - 1) // 2)  # 49 messages
+    assert client.post("/api/chat", json=chat_body(messages=longest_alternating)).status_code == 200
+    exactly_at_limit = [{"role": "user", "content": "1+1"}] * MAX_MESSAGES
+    assert client.post("/api/chat", json=chat_body(messages=exactly_at_limit)).status_code == 200
+
+
+def test_conversation_over_the_message_limit_gets_its_own_code(client, fake_provider):
+    messages = conversation(MAX_MESSAGES // 2)
+    assert len(messages) == MAX_MESSAGES + 1
+    response = client.post("/api/chat", json=chat_body(messages=messages))
+    assert response.status_code == 422
+    assert response.json() == {
+        "code": "conversation_too_long",
+        "detail": VALIDATION_ERROR_DETAILS["conversation_too_long"],
+    }
+    assert fake_provider.calls == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [chat_body(mode="magic"), chat_body(ui_language="de"), {"mode": "direct"}, chat_body(messages=[{"role": "system", "content": "x"}])],
+    ids=["bad-mode", "bad-language", "missing-messages", "bad-role"],
+)
+def test_other_invalid_requests_get_invalid_request_code(client, body):
+    response = client.post("/api/chat", json=body)
+    assert response.status_code == 422
+    assert response.json() == {"code": "invalid_request", "detail": VALIDATION_ERROR_DETAILS["invalid_request"]}
+
+
+def test_validation_errors_do_not_echo_the_submitted_text(client):
+    secret_text = "SECRET-STUDENT-TEXT " * 300
+    response = client.post("/api/chat", json=chat_body(secret_text))
+    assert response.status_code == 422
+    assert "SECRET-STUDENT-TEXT" not in response.text
+
+
+def test_incomplete_reply_is_marked_for_the_browser(client, fake_provider):
+    fake_provider.incomplete = True
+    response = client.post("/api/chat", json=chat_body())
+    assert response.status_code == 200
+    assert response.json() == {"reply": "Fake tutor reply with $x = 2$", "incomplete": True}
 
 
 # --- Missing API key ----------------------------------------------------------

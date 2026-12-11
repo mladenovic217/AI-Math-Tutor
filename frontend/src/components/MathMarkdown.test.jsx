@@ -196,8 +196,8 @@ describe('ChatWindow', () => {
     const container = renderChat({
       isLoading: false,
       messages: [
-        { role: 'user', content: 'Is **this** $5 or $x$?\n2*3*4' },
-        { role: 'assistant', content: '**Final answer:** $x = 2$' },
+        { id: 'u1', role: 'user', content: 'Is **this** $5 or $x$?\n2*3*4' },
+        { id: 'a1', role: 'assistant', content: '**Final answer:** $x = 2$' },
       ],
     })
     const user = container.querySelector('.bubble-user .bubble-text')
@@ -221,8 +221,40 @@ describe('ChatWindow', () => {
   })
 
   it('hides the welcome screen once the conversation has started', () => {
-    const container = renderChat({ isLoading: true, messages: [{ role: 'user', content: 'Solve 2x = 4' }], mode: 'direct' })
+    const container = renderChat({ isLoading: true, messages: [{ id: 'u1', role: 'user', content: 'Solve 2x = 4' }], mode: 'direct' })
     expect(container.querySelector('.welcome')).toBeNull()
+  })
+
+  it('marks a cut-off tutor reply as incomplete, in the interface language', () => {
+    localStorage.setItem('ai-math-tutor-language', 'sl')
+    try {
+      const container = renderChat({
+        isLoading: false,
+        mode: 'direct',
+        messages: [
+          { id: 'u1', role: 'user', content: 'Reši 2x = 4' },
+          { id: 'a1', role: 'assistant', content: 'Obe strani delimo z $2$', incomplete: true },
+        ],
+      })
+      const notice = container.querySelector('.bubble-assistant .reply-incomplete')
+      expect(notice).not.toBeNull()
+      expect(notice.getAttribute('role')).toBe('note')
+      expect(notice.textContent).toContain('Odgovor se je prekinil pred koncem.')
+    } finally {
+      localStorage.removeItem('ai-math-tutor-language')
+    }
+  })
+
+  it('shows no incomplete notice for a complete reply', () => {
+    const container = renderChat({
+      isLoading: false,
+      mode: 'socratic',
+      messages: [
+        { id: 'u1', role: 'user', content: 'Solve 2x = 4' },
+        { id: 'a1', role: 'assistant', content: 'What can you divide both sides by?' },
+      ],
+    })
+    expect(container.querySelector('.reply-incomplete')).toBeNull()
   })
 
   it('keeps the thinking bubble as plain text', () => {

@@ -1,17 +1,34 @@
 """Shared test setup, loaded automatically by pytest.
 
-Safety net: every test runs with real network connections blocked, so tests can
-never call the Gemini API or use quota, even by mistake.
+Safety nets:
+- Every test runs with real network connections blocked, so tests can never
+  call the Gemini API or use quota, even by mistake.
+- The real backend/.env is never loaded, and app settings from the developer's
+  shell are ignored, so tests behave the same on every computer and in CI.
 """
 
+import os
 import socket
 
 import pytest
 from fastapi.testclient import TestClient
 
-import main
+import config
+
+# Must happen before "import main": main.py reads the settings when it is imported
+# (for CORS). Replacing load_dotenv keeps backend/.env (and its API key) out of
+# the test process; removing these variables makes the defaults apply.
+config.load_dotenv = lambda *args, **kwargs: False
+APP_SETTING_VARIABLES = (
+    "AI_PROVIDER", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_MODEL", "AI_TIMEOUT_SECONDS", "CORS_ORIGINS",
+)
+for _name in APP_SETTING_VARIABLES:
+    os.environ.pop(_name, None)
+config.get_settings.cache_clear()
+
+import main  # noqa: E402  (must come after the safety net above)
 from config import Settings
-from providers import AIProvider
+from providers import AIProvider, AIReply
 
 FAKE_API_KEY = "FAKE-test-key-not-real-0000"
 
@@ -75,16 +92,17 @@ class FakeProvider(AIProvider):
 
     name = "fake"
 
-    def __init__(self, reply="Fake tutor reply with $x = 2$", error=None):
+    def __init__(self, reply="Fake tutor reply with $x = 2$", error=None, incomplete=False):
         self.reply = reply
         self.error = error
+        self.incomplete = incomplete
         self.calls = []  # list of (system_prompt, messages)
 
     def generate_reply(self, system_prompt, messages):
         self.calls.append((system_prompt, list(messages)))
         if self.error is not None:
             raise self.error
-        return self.reply
+        return AIReply(text=self.reply, incomplete=self.incomplete)
 
 
 @pytest.fixture

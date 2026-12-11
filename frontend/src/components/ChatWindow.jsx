@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useLanguage } from '../i18n/LanguageContext.jsx'
-import { ArrowIcon } from './Icons.jsx'
+import { AlertIcon, ArrowIcon } from './Icons.jsx'
 import MathMarkdown from './MathMarkdown.jsx'
 
 // Welcome screen with clickable example problems (shown before the first message).
@@ -74,7 +74,7 @@ function ChatWindow({ messages, isLoading, mode, onExampleSelect }) {
         {messages.map((message, index) =>
           message.role === 'assistant' ? (
             <article
-              key={index}
+              key={message.id}
               ref={index === lastIndex ? lastReplyRef : undefined}
               className="bubble bubble-assistant"
             >
@@ -86,9 +86,15 @@ function ChatWindow({ messages, isLoading, mode, onExampleSelect }) {
               <div className="bubble-text bubble-markdown">
                 <MathMarkdown text={message.content} questionLabel={t('yourTurn')} />
               </div>
+              {message.incomplete && (
+                <p className="reply-incomplete" role="note">
+                  <AlertIcon size={16} />
+                  <span>{t('replyIncomplete')}</span>
+                </p>
+              )}
             </article>
           ) : (
-            <div key={index} className="bubble bubble-user">
+            <div key={message.id} className="bubble bubble-user">
               <span className="visually-hidden">{t('you')}: </span>
               <p className="bubble-text">{message.content}</p>
             </div>

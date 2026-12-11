@@ -25,6 +25,7 @@ from providers.base import (
     AIProvider,
     AIProviderError,
     AIRateLimitError,
+    AIReply,
     AITimeoutError,
     AIUnavailableError,
     ChatMessage,
@@ -52,6 +53,11 @@ _BLOCKED_FINISH_REASONS = {
     types.FinishReason.MODEL_ARMOR,
 }
 
+# Finish reasons meaning the reply text is usable but was cut off before the end.
+_TRUNCATED_FINISH_REASONS = {
+    types.FinishReason.MAX_TOKENS,
+}
+
 
 class GeminiProvider(AIProvider):
     name = "gemini"
@@ -77,7 +83,7 @@ class GeminiProvider(AIProvider):
             timeout_seconds=settings.ai_timeout_seconds,
         )
 
-    def generate_reply(self, system_prompt: str, messages: Sequence[ChatMessage]) -> str:
+    def generate_reply(self, system_prompt: str, messages: Sequence[ChatMessage]) -> AIReply:
         try:
             response = self._client.models.generate_content(
                 model=self.model,
@@ -92,7 +98,7 @@ class GeminiProvider(AIProvider):
         except _NETWORK_ERRORS as error:
             raise AIUnavailableError(f"Cannot reach Gemini ({type(error).__name__})") from error
 
-        return extract_reply_text(response)
+        return extract_reply(response)
 
 
 def to_gemini_contents(messages: Sequence[ChatMessage]) -> list[types.Content]:
@@ -133,8 +139,12 @@ def map_api_error(error: errors.APIError, model: str) -> AIProviderError:
     return AIProviderError(details)
 
 
-def extract_reply_text(response: types.GenerateContentResponse) -> str:
-    """Return the reply text, or raise AIInvalidResponseError if it is unusable."""
+def extract_reply(response: types.GenerateContentResponse) -> AIReply:
+    """Return the reply, or raise AIInvalidResponseError if it is unusable.
+
+    A reply that was cut off (e.g. at the maximum output length) is still
+    returned, marked incomplete, so the student can be told.
+    """
     feedback = response.prompt_feedback
     if feedback is not None and feedback.block_reason:
         raise AIInvalidResponseError(f"Gemini blocked the request ({feedback.block_reason})")
@@ -150,6 +160,7 @@ def extract_reply_text(response: types.GenerateContentResponse) -> str:
     if not text or not text.strip():
         raise AIInvalidResponseError(f"Gemini returned an empty answer (finish reason: {finish_reason})")
 
-    if finish_reason == types.FinishReason.MAX_TOKENS:
-        logger.warning("Gemini reply was cut off at the maximum length")
-    return text.strip()
+    incomplete = finish_reason in _TRUNCATED_FINISH_REASONS
+    if incomplete:
+        logger.warning("Gemini reply was cut off before the end (finish reason: %s)", finish_reason)
+    return AIReply(text=text.strip(), incomplete=incomplete)

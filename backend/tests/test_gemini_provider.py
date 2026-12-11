@@ -174,19 +174,32 @@ def test_generate_reply_sends_model_contents_and_system_prompt(provider, fake_ge
     assert [c.role for c in call["contents"]] == ["user", "model", "user"]
     assert call["config"].system_instruction == "SYSTEM PROMPT"
     assert call["config"].temperature is None  # not set on purpose
-    assert reply == LATEX_REPLY  # LaTeX is returned unchanged for Day 4
+    assert reply.text == LATEX_REPLY  # LaTeX is returned unchanged for Day 4
+    assert reply.incomplete is False
 
 
 def test_reply_whitespace_is_trimmed(provider, fake_genai):
     fake_genai.instances[0].models.response = make_response("  \n Answer \n ")
-    assert provider.generate_reply("p", CONVERSATION) == "Answer"
+    assert provider.generate_reply("p", CONVERSATION).text == "Answer"
 
 
-def test_reply_cut_off_at_max_tokens_is_still_returned(provider, fake_genai):
+def test_reply_cut_off_at_max_tokens_is_returned_and_marked_incomplete(provider, fake_genai):
     fake_genai.instances[0].models.response = make_response(
         "Partial answer", finish_reason=types.FinishReason.MAX_TOKENS
     )
-    assert provider.generate_reply("p", CONVERSATION) == "Partial answer"
+    reply = provider.generate_reply("p", CONVERSATION)
+    assert reply.text == "Partial answer"
+    assert reply.incomplete is True
+
+
+@pytest.mark.parametrize(
+    "finish_reason",
+    [types.FinishReason.STOP, types.FinishReason.FINISH_REASON_UNSPECIFIED, None],
+    ids=["stop", "unspecified", "missing"],
+)
+def test_normally_finished_reply_is_complete(provider, fake_genai, finish_reason):
+    fake_genai.instances[0].models.response = make_response("Answer", finish_reason=finish_reason)
+    assert provider.generate_reply("p", CONVERSATION).incomplete is False
 
 
 # --- Invalid responses -------------------------------------------------------
@@ -293,10 +306,21 @@ def test_chat_through_real_gemini_provider(app_with_fake_gemini, fake_genai):
         json={"mode": "socratic", "ui_language": "sl", "messages": [{"role": "user", "content": "Reši 2x + 3 = 7"}]},
     )
     assert response.status_code == 200
-    assert response.json() == {"reply": LATEX_REPLY}
+    assert response.json() == {"reply": LATEX_REPLY, "incomplete": False}
     (call,) = fake_genai.instances[0].models.calls
     assert "MODE: SOCRATIC TUTORING" in call["config"].system_instruction
     assert "reply in Slovenian" in call["config"].system_instruction
+
+
+def test_cut_off_gemini_reply_reaches_browser_marked_incomplete(app_with_fake_gemini, fake_genai):
+    body = {"mode": "direct", "messages": [{"role": "user", "content": "1+1"}]}
+    app_with_fake_gemini.post("/api/chat", json=body)  # creates the fake client
+    fake_genai.instances[0].models.response = make_response(
+        "Step 1: $1 + 1", finish_reason=types.FinishReason.MAX_TOKENS
+    )
+    response = app_with_fake_gemini.post("/api/chat", json=body)
+    assert response.status_code == 200
+    assert response.json() == {"reply": "Step 1: $1 + 1", "incomplete": True}
 
 
 def test_gemini_client_is_reused_between_requests(app_with_fake_gemini, fake_genai):

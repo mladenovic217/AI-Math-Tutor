@@ -2,3 +2,6 @@ fastapi==0.165.2
 uvicorn[standard]==0.56.0
 python-dotenv==1.2.4
 google-genai==3.8.0
+# providers/gemini.py catches httpx network errors. google-genai sends requests with
+# httpx2 and only uses httpx if it is installed, so httpx must be listed here.
+httpx==0.29.0

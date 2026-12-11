@@ -437,6 +437,27 @@
   box-shadow: var(--shadow-card);
 }
 
+/* Shown under a reply the AI stopped before the end (e.g. maximum length). */
+.reply-incomplete {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--color-brass);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.reply-incomplete svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-brass);
+}
+
 /* Socratic replies read as a conversation turn, not a worked-solution sheet. */
 .mode-socratic .bubble-assistant {
   align-self: flex-start;

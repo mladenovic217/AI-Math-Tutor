@@ -2,7 +2,8 @@ import logging
 from contextlib import asynccontextmanager
 from functools import lru_cache
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -20,7 +21,15 @@ from providers import (
     ChatMessage,
     get_provider,
 )
-from schemas import ChatRequest, ChatResponse, ErrorResponse, HealthResponse
+from schemas import (
+    MAX_MESSAGES,
+    MAX_STUDENT_MESSAGE_CHARS,
+    MAX_TUTOR_MESSAGE_CHARS,
+    ChatRequest,
+    ChatResponse,
+    ErrorResponse,
+    HealthResponse,
+)
 
 logger = logging.getLogger("ai_math_tutor")
 
@@ -40,9 +49,10 @@ app = FastAPI(title="AI Math Tutor API", lifespan=lifespan)
 
 # CORS: browsers block a page on one address (the React dev server on port 5173)
 # from calling another address (this API on port 8000) unless the server allows it.
+# The allowed addresses come from CORS_ORIGINS (default: the local dev server).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=list(get_settings().cors_origins),
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
@@ -92,6 +102,53 @@ async def handle_ai_provider_error(request: Request, error: AIProviderError) -> 
     return JSONResponse(status_code=status_code_for(error), content=body.model_dump())
 
 
+# --- Invalid requests -> {code, detail} ----------------------------------------
+# Like AI errors, invalid requests get a short code the frontend can translate,
+# so a too-long conversation is not reported as "something went wrong".
+
+VALIDATION_ERROR_DETAILS = {
+    "conversation_too_long": f"The conversation has more than {MAX_MESSAGES} messages.",
+    "message_too_long": (
+        f"A student message has more than {MAX_STUDENT_MESSAGE_CHARS} characters "
+        f"(or a tutor message more than {MAX_TUTOR_MESSAGE_CHARS})."
+    ),
+    "invalid_request": "The request is not valid.",
+}
+
+
+def validation_error_code(errors: list[dict]) -> str:
+    """The most useful code for a list of Pydantic validation errors."""
+    for error in errors:
+        location = tuple(error.get("loc", ()))
+        if location == ("body", "messages") and error.get("type") == "too_long":
+            return "conversation_too_long"
+    for error in errors:
+        location = tuple(error.get("loc", ()))
+        if location[:2] == ("body", "messages") and error.get("type") in (
+            "message_too_long",
+            "string_too_long",
+        ):
+            return "message_too_long"
+    return "invalid_request"
+
+
+def error_response(status_code: int, code: str, detail: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=ErrorResponse(code=code, detail=detail).model_dump())
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+    errors = error.errors()
+    code = validation_error_code(errors)
+    # Where and what, for the server log. The submitted text itself is not logged.
+    logger.info(
+        "Invalid request [%s]: %s",
+        code,
+        "; ".join(f"{'.'.join(map(str, e.get('loc', ())))}: {e.get('type')}" for e in errors[:5]),
+    )
+    return error_response(422, code, VALIDATION_ERROR_DETAILS[code])
+
+
 # --- AI provider dependency ------------------------------------------------
 
 
@@ -131,13 +188,13 @@ def health(settings: Settings = Depends(get_settings)):
 @app.post(
     "/api/chat",
     response_model=ChatResponse,
-    responses={code: {"model": ErrorResponse} for code in (429, 502, 503, 504)},
+    responses={code: {"model": ErrorResponse} for code in (400, 422, 429, 502, 503, 504)},
 )
 def chat(request: ChatRequest, provider: AIProvider | None = Depends(get_ai_provider)):
     # A normal (non-async) function: FastAPI runs it in a worker thread, so a slow
     # AI answer does not block other requests such as /health.
     if request.messages[-1].role != "user":
-        raise HTTPException(status_code=400, detail="The last message must come from the user.")
+        return error_response(400, "invalid_request", "The last message must come from the user.")
     if provider is None:
         raise AINotConfiguredError(
             "No AI provider is configured: check AI_PROVIDER and GEMINI_API_KEY in backend/.env"
@@ -161,4 +218,5 @@ def chat(request: ChatRequest, provider: AIProvider | None = Depends(get_ai_prov
         logger.exception("Unexpected error while generating an AI reply")
         raise AIProviderError(f"Unexpected error: {type(error).__name__}") from error
 
-    return ChatResponse(reply=reply)
+    # incomplete: the reply was cut off; the frontend tells the student (the provider logs it).
+    return ChatResponse(reply=reply.text, incomplete=reply.incomplete)

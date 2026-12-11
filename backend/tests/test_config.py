@@ -69,3 +69,38 @@ def test_unknown_provider_is_not_configured(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "unknown")
     monkeypatch.setenv("GEMINI_API_KEY", FAKE_API_KEY)
     assert config.load_settings().ai_configured is False
+
+
+# --- CORS_ORIGINS (Phase 0B) ---------------------------------------------------
+
+
+def test_cors_origins_default_to_the_local_dev_server(monkeypatch):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    assert config._read_cors_origins() == config.DEFAULT_CORS_ORIGINS
+
+
+def test_cors_origins_are_read_as_a_comma_separated_list(monkeypatch):
+    monkeypatch.setenv("CORS_ORIGINS", " https://tutor.example.com/ , http://localhost:4173 ")
+    assert config._read_cors_origins() == ("https://tutor.example.com", "http://localhost:4173")
+
+
+@pytest.mark.parametrize("value", ["*", "tutor.example.com", "https://tutor.example.com/app"])
+def test_unsafe_or_invalid_cors_origins_are_refused(monkeypatch, value):
+    monkeypatch.setenv("CORS_ORIGINS", value)
+    with pytest.raises(ValueError):
+        config._read_cors_origins()
+
+
+# --- Tests never load the real backend/.env (conftest.py safety net) ---------------
+
+
+def test_app_settings_in_tests_come_from_defaults_not_from_dotenv():
+    # main.py read these settings when it was imported. If backend/.env had been
+    # loaded, a real key would make ai_configured True. (Settings hides the key
+    # from its repr, so a failure here never prints it.)
+    import main
+
+    settings = main.get_settings()
+    assert settings.ai_configured is False
+    assert settings.gemini_model == config.DEFAULT_GEMINI_MODEL
+    assert settings.cors_origins == config.DEFAULT_CORS_ORIGINS

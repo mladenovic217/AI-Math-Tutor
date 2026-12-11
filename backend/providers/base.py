@@ -18,6 +18,16 @@ class ChatMessage:
     content: str
 
 
+@dataclass(frozen=True)
+class AIReply:
+    """The tutor's reply text, plus whether the provider stopped it before the end."""
+
+    text: str
+    # True if the reply was cut off (e.g. the model hit its maximum output length).
+    # The text is still usable, but the student must be told it is not complete.
+    incomplete: bool = False
+
+
 class AIProvider(ABC):
     """Base class for AI providers. ABC = "abstract base class": it cannot be
     used directly, only through a subclass that implements generate_reply()."""
@@ -26,13 +36,14 @@ class AIProvider(ABC):
     name: str = "base"
 
     @abstractmethod
-    def generate_reply(self, system_prompt: str, messages: Sequence[ChatMessage]) -> str:
+    def generate_reply(self, system_prompt: str, messages: Sequence[ChatMessage]) -> AIReply:
         """Return the tutor's next reply for the conversation.
 
         system_prompt: hidden instructions (tutoring mode, language rules).
         messages: the whole conversation, oldest first; the last one is the student's.
 
-        Must return non-empty text, or raise one of the AIProviderError subclasses below.
+        Must return an AIReply with non-empty text, or raise one of the
+        AIProviderError subclasses below.
         """
 
 
