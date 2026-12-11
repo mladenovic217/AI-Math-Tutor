@@ -5,6 +5,7 @@ import Header from './components/Header.jsx'
 import ModeSelector from './components/ModeSelector.jsx'
 import ChatWindow from './components/ChatWindow.jsx'
 import MessageInput from './components/MessageInput.jsx'
+import { AlertIcon } from './components/Icons.jsx'
 import './App.css'
 
 const HEALTH_CHECK_INTERVAL_MS = 15000
@@ -59,13 +60,16 @@ function App() {
     startNewConversation()
   }
 
-  async function handleSend() {
-    const text = draft.trim()
+  // Sends the text in the input box, or `problemText` when given
+  // (a clicked example problem on the welcome screen).
+  async function handleSend(problemText) {
+    const fromExample = typeof problemText === 'string'
+    const text = (fromExample ? problemText : draft).trim()
     if (!text || isLoading) return
 
     const newMessages = [...messages, { role: 'user', content: text }]
     setMessages(newMessages) // show the student's message immediately
-    setDraft('')
+    if (!fromExample) setDraft('') // an example leaves the student's own draft alone
     setErrorKey(null)
     setIsLoading(true)
 
@@ -94,7 +98,8 @@ function App() {
   }
 
   return (
-    <div className="app">
+    // mode-direct / mode-socratic sets the accent color (navy / sage) for the whole app.
+    <div className={`app mode-${mode}`}>
       <Header backendStatus={backendStatus} />
       <ModeSelector
         mode={mode}
@@ -102,10 +107,16 @@ function App() {
         onNewProblem={startNewConversation}
         disabled={isLoading}
       />
-      <ChatWindow messages={messages} isLoading={isLoading} />
+      <ChatWindow
+        messages={messages}
+        isLoading={isLoading}
+        mode={mode}
+        onExampleSelect={handleSend}
+      />
       {errorKey && (
         <div className="error-banner" role="alert">
-          {t(errorKey)}
+          <AlertIcon size={18} />
+          <span>{t(errorKey)}</span>
         </div>
       )}
       <MessageInput
@@ -113,6 +124,8 @@ function App() {
         onChange={setDraft}
         onSend={handleSend}
         disabled={isLoading}
+        mode={mode}
+        hasConversation={messages.length > 0}
       />
     </div>
   )

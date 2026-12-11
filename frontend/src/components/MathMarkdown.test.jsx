@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import MathMarkdown from './MathMarkdown.jsx'
 import { prepareMath } from './prepareMath.js'
 import ChatWindow from './ChatWindow.jsx'
+import MessageInput from './MessageInput.jsx'
 import { LanguageProvider } from '../i18n/LanguageContext.jsx'
 
 afterEach(cleanup)
@@ -49,9 +50,55 @@ describe('MathMarkdown', () => {
   })
 
   it('renders bold text', () => {
-    const container = renderReply('**Final answer:** $x = 2$')
+    const container = renderReply('**Remember:** the discriminant is $D = b^2 - 4ac$.')
     const strong = container.querySelector('strong')
-    expect(strong.textContent).toBe('Final answer:')
+    expect(strong.textContent).toBe('Remember:')
+    expect(container.querySelector('.katex')).not.toBeNull()
+    expect(container.querySelector('.final-answer')).toBeNull()
+  })
+
+  it('renders the final-answer line as a framed block, in English and Slovenian', () => {
+    for (const [reply, label] of [
+      ['Check done.\n\n**Final answer:** $x_1 = 3,\\ x_2 = 4$', 'Final answer:'],
+      ['**Končni odgovor:** $x = 3{,}5$', 'Končni odgovor:'],
+      ['**Final answer**: $x = 2$', 'Final answer'],
+    ]) {
+      const container = renderReply(reply)
+      const block = container.querySelector('.final-answer')
+      expect(block).not.toBeNull()
+      expect(block.querySelector('.final-answer-label').textContent).toBe(label)
+      expect(block.querySelector('.final-answer-value .katex')).not.toBeNull()
+      expect(block.querySelector('.final-answer-value').textContent).not.toMatch(/^\s*:/)
+      cleanup()
+    }
+  })
+
+  it('keeps the final answer without math (e.g. no solution) as text', () => {
+    const container = renderReply('**Final answer:** The equation has no solution.')
+    expect(container.querySelector('.final-answer-value').textContent).toBe('The equation has no solution.')
+  })
+
+  it('marks a paragraph that ends with a question mark as a question', () => {
+    const container = render(
+      <MathMarkdown text={'Correct.\n\nWhat do you get if you subtract $3$ from both sides?'} questionLabel="Your turn" />,
+    ).container
+    const paragraphs = container.querySelectorAll('p')
+    expect(paragraphs[0].classList.contains('reply-question')).toBe(false)
+    expect(paragraphs[1].classList.contains('reply-question')).toBe(true)
+    expect(paragraphs[1].dataset.label).toBe('Your turn')
+  })
+
+  it('keeps the step number of a list that continues after a formula', () => {
+    const container = renderReply('1. First step.\n\n$$x = 2$$\n\n2. Second step.')
+    const lists = container.querySelectorAll('ol.steps')
+    expect(lists).toHaveLength(2)
+    expect(lists[0].style.counterReset).toBe('step 0')
+    expect(lists[1].style.counterReset).toBe('step 1')
+  })
+
+  it('renders inline text without a paragraph wrapper', () => {
+    const container = render(<MathMarkdown text={'Solve $x^2 = 4$'} inline />).container
+    expect(container.querySelector('p')).toBeNull()
     expect(container.querySelector('.katex')).not.toBeNull()
   })
 
@@ -159,8 +206,23 @@ describe('ChatWindow', () => {
     expect(user.querySelector('strong, .katex')).toBeNull()
 
     const tutor = container.querySelector('.bubble-assistant .bubble-markdown')
-    expect(tutor.querySelector('strong')).not.toBeNull()
+    expect(tutor.querySelector('.final-answer')).not.toBeNull()
     expect(tutor.querySelector('.katex')).not.toBeNull()
+  })
+
+  it('shows clickable example problems on the welcome screen', () => {
+    const selected = []
+    const container = renderChat({ isLoading: false, messages: [], mode: 'direct', onExampleSelect: (text) => selected.push(text) })
+    const cards = container.querySelectorAll('.example-card')
+    expect(cards).toHaveLength(4)
+    expect(cards[0].querySelector('.katex')).not.toBeNull()
+    fireEvent.click(cards[0])
+    expect(selected).toEqual(['Solve x² − 7x + 12 = 0'])
+  })
+
+  it('hides the welcome screen once the conversation has started', () => {
+    const container = renderChat({ isLoading: true, messages: [{ role: 'user', content: 'Solve 2x = 4' }], mode: 'direct' })
+    expect(container.querySelector('.welcome')).toBeNull()
   })
 
   it('keeps the thinking bubble as plain text', () => {
@@ -169,5 +231,41 @@ describe('ChatWindow', () => {
     expect(thinking.tagName).toBe('P')
     expect(thinking.querySelector('.bubble-markdown, .katex')).toBeNull()
     expect(container.querySelector('.bubble-markdown')).toBeNull()
+  })
+})
+
+describe('MessageInput', () => {
+  function renderInput(props) {
+    return render(
+      <LanguageProvider>
+        <MessageInput value="" onChange={() => {}} onSend={() => {}} disabled={false} {...props} />
+      </LanguageProvider>,
+    ).container
+  }
+
+  it('asks for the problem, and for the answer during a Socratic conversation', () => {
+    expect(renderInput({ mode: 'direct', hasConversation: true }).querySelector('textarea').placeholder).toBe(
+      'Type your math problem…',
+    )
+    cleanup()
+    expect(renderInput({ mode: 'socratic', hasConversation: false }).querySelector('textarea').placeholder).toBe(
+      'Type your math problem…',
+    )
+    cleanup()
+    expect(renderInput({ mode: 'socratic', hasConversation: true }).querySelector('textarea').placeholder).toBe(
+      'Type your answer or next step…',
+    )
+  })
+
+  it('sends with Enter but not with Shift+Enter, and has a labelled send button', () => {
+    let sent = 0
+    const container = renderInput({ value: 'Solve 2x = 4', onSend: () => sent++, mode: 'direct' })
+    const textarea = container.querySelector('textarea')
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true })
+    expect(sent).toBe(0)
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(sent).toBe(1)
+    expect(container.querySelector('.send-button').getAttribute('aria-label')).toBe('Send')
+    expect(container.querySelector('label[for="message-input"]')).not.toBeNull()
   })
 })
