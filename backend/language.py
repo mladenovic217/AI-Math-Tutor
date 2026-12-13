@@ -6,56 +6,128 @@ of the two languages, for example only a formula ("5x = 20"), a single short
 word ("ja", "ne", "ok"), or another language such as Croatian or German.
 
 The rules are simple and explainable:
-- Words are scored. Words that clearly belong to one language score 2; short,
-  common words that also appear in other languages (e.g. "je", "na", "to") score 1.
+- Words are scored. CLEAR words, which belong to one supported language only,
+  score 2. SHARED words, which other languages use too ("je", "na", "is"), score 1.
 - A language needs at least 2 points, more points than the other one, and at
-  least one clear (2-point) word. So short shared words ("je", "na", "kako",
-  "ja", "ne") are never enough on their own.
-- Math between $...$ is ignored, and so are letters like č, š, ž on their own:
-  Croatian uses them too.
-- Clear Croatian (or Serbian) words or the letters ć / đ mean "unknown",
+  least one clear word. So shared words are never enough, however many there are.
+- Clear Croatian or Serbian words, or the letters ć / đ, mean "unknown",
   because these languages are not supported.
+- Formulas are ignored, and so are letters like č, š, ž on their own: Croatian
+  and Serbian use them too.
+
+Which list does a Slovenian word belong to? Ask: is it ALSO a normal Croatian or
+Serbian word? Many math words are: "izračunaj", "koliko", "reši" (Serbian),
+"pomnoži", "funkcija", "vrednost" (Serbian). They are SHARED, so a message with
+nothing else ("Izračunaj 3/4 + 5/6") stays "unknown": the detector never guesses
+between the three languages. "enačba", "določi" or "nariši" are only Slovenian,
+so one of them is enough.
 
 choose_reply_language() then uses the interface language whenever the
 message language is unknown.
 """
 
 import re
+import unicodedata
 
 MIN_SCORE = 2
+CLEAR_POINTS = 2
+SHARED_POINTS = 1
+
+
+def _word_set(text: str) -> frozenset[str]:
+    return frozenset(text.split())
+
 
 # --- English -------------------------------------------------------------------
 
-_EN_WEAK = frozenset({"the", "and", "is", "to", "of", "it", "we", "you", "i", "so", "then", "a", "an", "my"})
-_EN_STRONG = frozenset({
-    "what", "how", "why", "which", "solve", "equation", "equations", "answer", "side", "sides",
-    "both", "solution", "first", "step", "next", "get", "got", "add", "subtract", "multiply",
-    "divide", "know", "don", "help", "please", "find", "calculate", "correct", "wrong", "does",
-    "need", "should", "understand", "explain",
-})
+# Also words in other languages (Slovenian "to", "so", "a"; Spanish "determine", "total").
+_EN_SHARED = _word_set("""
+    and is to of it we you i so then a an my for has are by on be do me
+    determine total area angle triangle fraction fractions volume
+""")
+# Not Slovenian words: "let" (years), "most" (bridge), "pet" (five) and "plot"
+# (fence) must never be added here.
+_EN_CLEAR = _word_set("""
+    the this that these there with from into between because if not can could would should
+    what how why which where when who many much old long
+
+    solve solving solved calculate compute evaluate simplify simplified factor factorise factorize
+    expand find draw sketch graph prove show write convert round compare estimate check
+    differentiate integrate explain understand help please need know don does want tell give hint work stuck
+
+    add adding added subtract subtracting subtracted multiply multiplying multiplied
+    divide dividing divided get got equals equal
+
+    equation equations inequality system answer solution solutions side sides both expression
+    first next last step steps value values number numbers sum difference product quotient
+    root roots square squared cube cubed power zeros percent percentage average mean probability
+    derivative rectangle circle perimeter circumference length height width right correct wrong
+    price cost costs increase increased decrease decreased reduced discount cheaper
+""")
 
 # --- Slovenian -------------------------------------------------------------------
 
-# Short words that Croatian (or English, for "in") also has: weak evidence only.
-_SL_WEAK = frozenset({"je", "da", "na", "se", "za", "ali", "kako", "koliko", "to", "ni", "in", "pa"})
-_SL_STRONG = frozenset({
-    "kaj", "ki", "obe", "vem", "zakaj", "sem", "nisem", "ker", "tudi", "lahko", "najprej",
-    "potem", "dobim", "dobiš", "dobimo", "delim", "pravilno", "naprej", "kje", "kateri",
-    "katera", "moram", "moraš", "zdaj", "sedaj", "razumem", "pomagaj", "prosim", "obeh", "kdo",
-})
-# Word beginnings that only Slovenian uses (e.g. "enačba", "enačbo", "rešitev", "prištejem").
-_SL_STRONG_STEMS = (
-    "enačb", "neznank", "reš", "prište", "odšte", "pomnož", "okrajš", "ulom", "pravokotn", "trikotnik",
+# Croatian and/or Serbian (or English, for "in" and "so") have the same word.
+_SL_SHARED = _word_set("""
+    je da na se za ali kako koliko to ni in pa so od
+    obe obema delim pravilno moram moraš razumem pomagaj vrednost cena koren
+""")
+_SL_SHARED_STEMS = ("izračun", "reš", "pomnož", "izraz", "funkcij", "zapiš")
+
+_SL_CLEAR = _word_set("""
+    kaj kdo kje kdaj zakaj ki ker če kot tudi lahko še že ampak vse vsi vsak vsaka vseh nič
+    kateri katera katero katere katerega katerem katerih katerim
+    sem nisem jaz bom boš vem prosim prav narobe napačno
+    najprej potem naprej zdaj sedaj obeh dobim dobiš dobimo iščem iščemo najdi
+    nalogo krog kroga krogu evrov več skupaj jih
+""")
+# Word beginnings, so that every ending is covered ("enačba", "enačbo", "enačbe").
+# A stem also matches text typed without č, š, ž ("enacbo"), as on a phone. It must
+# therefore stay unlike English, Croatian and Serbian words without those letters:
+# "štev" would match the name "Steve".
+_SL_CLEAR_STEMS = (
+    # what to do
+    "določ", "poenostav", "razstav", "nariš", "poišč", "sešte", "odšte", "prište", "okrajš",
+    "krajšaj", "zmanjš", "zniž", "primerjaj", "prever", "rešuj", "izpostav",
+    # algebra
+    "enačb", "neenačb", "neznank", "rešitev", "rešitv", "ničl", "ničel", "ulom", "števec", "števc",
+    "števil", "števk", "imenovalec", "imenovalc", "odstot", "člen", "vsot", "zmnožek", "zmnožk",
+    "korenjen", "odvod", "zaporedj", "povpreč", "verjetnost", "kolikšn", "enak", "manjš", "večj",
+    "oklepaj", "hitrost",
+    # geometry
+    "trikotnik", "štirikotn", "večkotn", "pravokotn", "ploščin", "prostornin", "obseg", "dolžin",
+    "krožnic", "polmer", "premic", "presečišč", "vzporedn",
 )
+# Only with the right letters: without them these are Croatian or Serbian words
+# ("visina", "povecaj" for "povećaj").
+_SL_CLEAR_EXACT_STEMS = ("višin", "poveča")
 
 # --- Unsupported languages close to Slovenian (Croatian, Serbian, Bosnian) ---------
 
 _UNSUPPORTED_LETTERS = ("ć", "đ")
-_UNSUPPORTED_WORDS = frozenset({
-    "što", "šta", "zašto", "ili", "jer", "nije", "trebam", "molim", "mogu", "zadatak",
-    "jesam", "nisam", "dobijem", "dobiješ", "ovo", "ovaj", "ovu",
-})
-_UNSUPPORTED_STEMS = ("jednadžb", "jednačin", "riješ", "rješ", "nepoznanic", "oduzm", "podijel", "zadatk")
+_UNSUPPORTED_WORDS = _word_set("""
+    što šta zašto ili jer ako nije nema nisam jesam bih trebam molim mogu sada gdje gde
+    koji koja koje koju kolika ovo ovaj ovu dobijem dobiješ dobijam posto razumijem saberi
+""")
+_UNSUPPORTED_STEMS = (
+    "jednadžb", "jednačin", "jednak", "riješ", "rješ", "nepoznanic", "oduzm", "podijel", "dijel",
+    "zadatak", "zadatk", "nacrtaj", "pojednostav", "rastav", "korijen", "postot", "razlomak",
+    "razlomk", "razlomc", "nultočk", "nazivnik", "imenilac", "imenioc", "broj", "zbroj", "sabir",
+    "trokut", "trougao", "trougl", "pravokutn", "pravougaon", "pravougl", "duljin", "dužin",
+    "vrijednost", "vjerojatn", "verovatn", "opseg", "polumjer", "poluprečnik", "cijen", "smanj",
+)
+
+_WITHOUT_CARON = str.maketrans("čšž", "csz")
+
+
+def _plain(text: str) -> str:
+    """The text as typed on a keyboard without č, š, ž."""
+    return text.translate(_WITHOUT_CARON)
+
+
+_SL_SHARED_STEMS_PLAIN = tuple(map(_plain, _SL_SHARED_STEMS))
+_SL_CLEAR_STEMS_PLAIN = tuple(map(_plain, _SL_CLEAR_STEMS))
+_UNSUPPORTED_STEMS_PLAIN = tuple(map(_plain, _UNSUPPORTED_STEMS))
 
 
 def strip_math(text: str) -> str:
@@ -65,40 +137,52 @@ def strip_math(text: str) -> str:
 
 def _words(text: str) -> list[str]:
     # Letters only: numbers, symbols and formulas without $ (e.g. "5x = 20") give no words
-    # except single letters like "x", which are in no word list.
-    return re.findall(r"[^\W\d_]+", strip_math(text).lower())
+    # except single letters like "x", which are in no word list. LaTeX commands outside
+    # $...$ (e.g. "\sum") are removed, because some look like English words.
+    without_commands = re.sub(r"\\[A-Za-z]+", " ", strip_math(text))
+    return re.findall(r"[^\W\d_]+", without_commands.lower())
 
 
-def _is_unsupported(words: list[str], text: str) -> bool:
-    lowered = text.lower()
-    return (
-        any(letter in lowered for letter in _UNSUPPORTED_LETTERS)
-        or any(word in _UNSUPPORTED_WORDS for word in words)
-        or any(word.startswith(_UNSUPPORTED_STEMS) for word in words)
+def _is_unsupported(words: list[str]) -> bool:
+    return any(
+        word in _UNSUPPORTED_WORDS
+        or any(letter in word for letter in _UNSUPPORTED_LETTERS)
+        or _plain(word).startswith(_UNSUPPORTED_STEMS_PLAIN)
+        for word in words
     )
 
 
 def _english_points(word: str) -> int:
-    return 2 if word in _EN_STRONG else 1 if word in _EN_WEAK else 0
+    if word in _EN_CLEAR:
+        return CLEAR_POINTS
+    return SHARED_POINTS if word in _EN_SHARED else 0
 
 
 def _slovenian_points(word: str) -> int:
-    if word in _SL_STRONG or word.startswith(_SL_STRONG_STEMS):
-        return 2
-    return 1 if word in _SL_WEAK else 0
+    plain = _plain(word)
+    if (
+        word in _SL_CLEAR
+        or word.startswith(_SL_CLEAR_EXACT_STEMS)
+        or plain.startswith(_SL_CLEAR_STEMS_PLAIN)
+    ):
+        return CLEAR_POINTS
+    if word in _SL_SHARED or plain.startswith(_SL_SHARED_STEMS_PLAIN):
+        return SHARED_POINTS
+    return 0
 
 
 def detect_language(text: str) -> str:
     """Return "en", "sl" or "unknown" (see the module description)."""
-    words = _words(text)
-    if _is_unsupported(words, text):
+    # NFC: some devices send "č" as "c" + a separate accent.
+    words = _words(unicodedata.normalize("NFC", text))
+    if _is_unsupported(words):
         return "unknown"
     english = [_english_points(w) for w in words]
     slovenian = [_slovenian_points(w) for w in words]
     en_score, sl_score = sum(english), sum(slovenian)
-    if en_score >= MIN_SCORE and en_score > sl_score and 2 in english:
+    if en_score >= MIN_SCORE and en_score > sl_score and CLEAR_POINTS in english:
         return "en"
-    if sl_score >= MIN_SCORE and sl_score > en_score and 2 in slovenian:
+    if sl_score >= MIN_SCORE and sl_score > en_score and CLEAR_POINTS in slovenian:
         return "sl"
     return "unknown"
 

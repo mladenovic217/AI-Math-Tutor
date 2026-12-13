@@ -3,13 +3,16 @@
 
 // Limits of one request. They must match backend/schemas.py.
 export const MAX_MESSAGES = 50
+export const MAX_STUDENT_MESSAGE_CHARS = 4000
 export const MAX_TUTOR_MESSAGE_CHARS = 32000
 
 let messageCounter = 0
 
 // A message in the app's state. `id` is stable for the life of the message
 // (React keys now; saved history and "explain this step" later).
-// extra: e.g. { incomplete: true } for a tutor reply that was cut off.
+// extra: e.g. { incomplete: true } for a tutor reply that was cut off, or
+// { verification: { status, reason } } for the independent answer check.
+// Extra fields stay in the browser: toRequestMessages() never sends them.
 export function createMessage(role, content, extra = {}) {
   messageCounter += 1
   return { id: `${Date.now().toString(36)}-${messageCounter}`, role, content, ...extra }

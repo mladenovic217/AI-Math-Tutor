@@ -8,8 +8,10 @@ __pycache__/
 .env.*
 !.env.example
 
-# Private planning document – kept locally only
+# Private planning document and work notes – kept locally only
 docs/AI_Math_Tutor_plan.docx
+docs/HANDOFF-*.md
+docs/vitest-startup-failure-*.txt
 
 # Generated evaluation reports – kept locally (reviewed reports may be committed later)
 backend/evaluation/results/

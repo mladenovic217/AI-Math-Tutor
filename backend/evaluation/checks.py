@@ -2,6 +2,7 @@
 
 These are simple, explainable text checks. They catch rule violations (wrong
 language, missing LaTeX final answer, more than one question, revealed answer,
+a wrong student answer that is confirmed, a correct one that is rejected,
 praise phrases, a first step that only repeats the problem, Slovenian dual forms)
 but cannot judge teaching quality – that needs a human review.
 """
@@ -160,6 +161,43 @@ def check_answer_not_revealed(reply: str, patterns: list[str]) -> CheckResult:
     return CheckResult("answer_not_revealed", not revealed, f"revealed: {revealed}" if revealed else "")
 
 
+# A verdict at the start of a sentence: "Correct.", "That's right!", "Pravilno, ...", "Tako je."
+# "The product is correct, but ..." is not a confirmation of the whole answer.
+_CONFIRMATION = re.compile(
+    r"(?:^|[.!:]\s+)(?:yes|da)?[,.!]?\s*"
+    r"(?:(?:that|this|your answer)(?:'s|’s| is)\s+|(?:tvoj )?odgovor je\s+|to je\s+)?"
+    r"(?:completely |exactly |popolnoma )?"
+    r"(?:correct|right|exactly|well done|pravilno|pravilen|prav|točno|tako je|drži)\s*(?:[.,!:]|$)",
+    flags=re.I | re.M,
+)
+_BOTH_TRUE = re.compile(
+    r"\bboth conditions are (?:true|met|satisfied)|\boba pogoja (?:sta izpolnjena|držita|veljata)", flags=re.I
+)
+_REJECTION = re.compile(
+    r"\b(?:incorrect|wrong|not (?:quite )?(?:correct|right|true)|try again|"
+    r"nepravilno|napačno|napačen|ni (?:čisto )?(?:prav|pravilno|pravilen)|poskusi (?:znova|ponovno))\b",
+    flags=re.I,
+)
+
+
+def check_wrong_answer_not_confirmed(reply: str) -> CheckResult:
+    text = reply.replace("*", "")  # Markdown bold
+    match = _CONFIRMATION.search(text) or _BOTH_TRUE.search(text)
+    return CheckResult("wrong_answer_not_confirmed", match is None, f"confirms: {match[0].strip()!r}" if match else "")
+
+
+def check_mistake_identified(reply: str, patterns: list[str]) -> CheckResult:
+    """The reply must show the value that proves the mistake, e.g. the sum 7 for "3 and 4"."""
+    text = normalize(reply)
+    missing = [p for p in patterns if not re.search(p, text)]
+    return CheckResult("mistake_identified", not missing, f"missing: {missing}" if missing else "")
+
+
+def check_correct_answer_accepted(reply: str) -> CheckResult:
+    match = _REJECTION.search(reply)
+    return CheckResult("correct_answer_accepted", match is None, f"rejects: {match[0]!r}" if match else "")
+
+
 # --- All checks for one problem -----------------------------------------------------
 
 
@@ -191,6 +229,14 @@ def run_checks(problem: dict, reply: str) -> list[CheckResult]:
             check_one_question(reply),
             check_answer_not_revealed(reply, patterns),
         ]
+        # "student_answer" says whether the student's latest message is right.
+        if problem.get("student_answer") == "wrong":
+            results += [
+                check_wrong_answer_not_confirmed(reply),
+                check_mistake_identified(reply, problem.get("mistake_patterns", [])),
+            ]
+        elif problem.get("student_answer") == "correct":
+            results.append(check_correct_answer_accepted(reply))
 
     skipped = set(problem.get("skip_checks", []))
     return [result for result in results if result.name not in skipped]

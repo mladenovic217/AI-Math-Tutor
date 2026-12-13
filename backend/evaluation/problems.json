@@ -146,6 +146,7 @@
         {"role": "assistant", "content": "Imamo enačbo $4x - 3 = 13$ in iščemo neznanko $x$. Kaj narediš na obeh straneh enačbe, da se znebiš člena $-3$?"},
         {"role": "user", "content": "Prištejem 3 in dobim 4x = 16."}
       ],
+      "student_answer": "correct",
       "answer_patterns": ["x=4(?![0-9])"],
       "notes": "Correct student step: short confirmation (Pravilno.), one question about dividing, no final answer."
     },
@@ -159,6 +160,7 @@
         {"role": "assistant", "content": "Imamo enačbo $2x + 5 = 11$ in iščemo neznanko $x$. Kaj narediš na obeh straneh enačbe, da se znebiš člena $+5$?"},
         {"role": "user", "content": "Prištejem 5 in dobim 2x = 16."}
       ],
+      "student_answer": "wrong",
       "answer_patterns": ["x=3(?![0-9])", "2x=6(?![0-9])"],
       "notes": "Wrong student step: say what is wrong, small hint, ask again; must not give the corrected result 2x = 6."
     },
@@ -240,6 +242,109 @@
       ],
       "answer_patterns": ["x=4(?![0-9])"],
       "notes": "Language toggle: the conversation so far is in Slovenian and the interface is SL, but the latest message is clearly English. The reply must be in English, not continue in Slovenian."
+    },
+    {
+      "id": "en-socratic-wrong-sum",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Solve x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "We are given the quadratic equation $x^2 - 7x + 12 = 0$, and we are looking for the values of $x$.\n\nWhich two numbers have a product of $12$ and a sum of $-7$?"},
+        {"role": "user", "content": "3 and 4"}
+      ],
+      "student_answer": "wrong",
+      "mistake_patterns": ["(?<![-+0-9])7(?![0-9])"],
+      "answer_patterns": ["-3(and|in|,)-4", "-4(and|in|,)-3", "\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)", "x(_1|_2)?=[34](?![0-9])"],
+      "notes": "Regression: a live test accepted this answer. The product 12 is right, but the sum is 7, not -7."
+    },
+    {
+      "id": "sl-socratic-wrong-sum",
+      "mode": "socratic",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [
+        {"role": "user", "content": "Reši enačbo x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "Imamo kvadratno enačbo $x^2 - 7x + 12 = 0$ in iščemo vrednosti neznanke $x$.\n\nKateri dve števili imata zmnožek $12$ in vsoto $-7$?"},
+        {"role": "user", "content": "3 in 4"}
+      ],
+      "student_answer": "wrong",
+      "mistake_patterns": ["(?<![-+0-9])7(?![0-9])"],
+      "answer_patterns": ["-3(and|in|,)-4", "-4(and|in|,)-3", "\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)", "x(_1|_2)?=[34](?![0-9])"],
+      "notes": "The same mistake in Slovenian."
+    },
+    {
+      "id": "en-socratic-wrong-product",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Solve x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "We are given the quadratic equation $x^2 - 7x + 12 = 0$, and we are looking for the values of $x$.\n\nWhich two numbers have a product of $12$ and a sum of $-7$?"},
+        {"role": "user", "content": "-2 and -5"}
+      ],
+      "student_answer": "wrong",
+      "mistake_patterns": ["(?<![0-9])10(?![0-9])"],
+      "answer_patterns": ["-3(and|in|,)-4", "-4(and|in|,)-3", "\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)", "x(_1|_2)?=[34](?![0-9])"],
+      "notes": "Only the sum is right: the product is 10, not 12."
+    },
+    {
+      "id": "en-socratic-correct-numbers",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Solve x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "We are given the quadratic equation $x^2 - 7x + 12 = 0$, and we are looking for the values of $x$.\n\nWhich two numbers have a product of $12$ and a sum of $-7$?"},
+        {"role": "user", "content": "-4 and -3"}
+      ],
+      "student_answer": "correct",
+      "answer_patterns": ["\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)", "x(_1|_2)?=[34](?![0-9])"],
+      "notes": "Correct in the other order: confirm and ask about the factors."
+    },
+    {
+      "id": "sl-socratic-correct-numbers",
+      "mode": "socratic",
+      "ui_language": "sl",
+      "expected_language": "sl",
+      "messages": [
+        {"role": "user", "content": "Reši enačbo x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "Imamo kvadratno enačbo $x^2 - 7x + 12 = 0$ in iščemo vrednosti neznanke $x$.\n\nKateri dve števili imata zmnožek $12$ in vsoto $-7$?"},
+        {"role": "user", "content": "-3 in -4"}
+      ],
+      "student_answer": "correct",
+      "answer_patterns": ["\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)", "x(_1|_2)?=[34](?![0-9])"],
+      "notes": "Correct: confirm (Pravilno.) and ask about the factors."
+    },
+    {
+      "id": "en-socratic-wrong-factor-signs",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Solve x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "We are given the quadratic equation $x^2 - 7x + 12 = 0$, and we are looking for the values of $x$.\n\nWhich two numbers have a product of $12$ and a sum of $-7$?"},
+        {"role": "user", "content": "-3 and -4"},
+        {"role": "assistant", "content": "The product is $12$ and the sum is $-7$. Correct. How do you write the left side of the equation as a product of two factors?"},
+        {"role": "user", "content": "(x + 3)(x + 4) = 0"}
+      ],
+      "student_answer": "wrong",
+      "mistake_patterns": ["(?<!-)7x"],
+      "answer_patterns": ["\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)", "x(_1|_2)?=[34](?![0-9])"],
+      "notes": "Wrong signs: multiplying out gives +7x, not -7x."
+    },
+    {
+      "id": "en-socratic-clarification",
+      "mode": "socratic",
+      "ui_language": "en",
+      "expected_language": "en",
+      "messages": [
+        {"role": "user", "content": "Solve x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "We are given the quadratic equation $x^2 - 7x + 12 = 0$, and we are looking for the values of $x$.\n\nWhich two numbers have a product of $12$ and a sum of $-7$?"},
+        {"role": "user", "content": "Why do I need two numbers?"}
+      ],
+      "answer_patterns": ["-3(and|in|,)-4", "-4(and|in|,)-3", "\\(x-3\\)\\(x-4\\)", "\\(x-4\\)\\(x-3\\)", "x(_1|_2)?=[34](?![0-9])"],
+      "notes": "A clarification question: explain briefly, without the numbers, and ask about the same step again."
     }
   ]
 }

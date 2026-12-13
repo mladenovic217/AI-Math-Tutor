@@ -210,19 +210,26 @@ describe('ChatWindow', () => {
     expect(tutor.querySelector('.katex')).not.toBeNull()
   })
 
-  it('shows clickable example problems on the welcome screen', () => {
-    const selected = []
-    const container = renderChat({ isLoading: false, messages: [], mode: 'direct', onExampleSelect: (text) => selected.push(text) })
+  it('shows topic cards with example problems, without passing the example on', () => {
+    const calls = []
+    const container = renderChat({ isLoading: false, messages: [], mode: 'direct', onTopicSelect: (...args) => calls.push(args) })
     const cards = container.querySelectorAll('.example-card')
     expect(cards).toHaveLength(4)
     expect(cards[0].querySelector('.katex')).not.toBeNull()
     fireEvent.click(cards[0])
-    expect(selected).toEqual(['Solve x² − 7x + 12 = 0'])
+    expect(calls).toEqual([[]]) // called once, with no example text
   })
 
   it('hides the welcome screen once the conversation has started', () => {
     const container = renderChat({ isLoading: true, messages: [{ id: 'u1', role: 'user', content: 'Solve 2x = 4' }], mode: 'direct' })
     expect(container.querySelector('.welcome')).toBeNull()
+  })
+
+  it('shows an empty chat instead of the welcome screen when a blank chat is open', () => {
+    const container = renderChat({ isLoading: false, messages: [], mode: 'direct', isChatOpen: true })
+    expect(container.querySelector('main.chat')).not.toBeNull()
+    expect(container.querySelector('.welcome')).toBeNull()
+    expect(container.querySelector('.bubble')).toBeNull()
   })
 
   it('marks a cut-off tutor reply as incomplete, in the interface language', () => {

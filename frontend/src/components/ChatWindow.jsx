@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { useLanguage } from '../i18n/LanguageContext.jsx'
-import { AlertIcon, ArrowIcon } from './Icons.jsx'
+import { AlertIcon, ArrowIcon, CameraIcon, CheckIcon } from './Icons.jsx'
 import MathMarkdown from './MathMarkdown.jsx'
 
-// Welcome screen with clickable example problems (shown before the first message).
-function Welcome({ mode, onExampleSelect }) {
+// Welcome screen with topic cards. Each card shows an example; clicking it opens a
+// blank chat and never sends the example.
+function Welcome({ mode, onTopicSelect, disabled }) {
   const { t } = useLanguage()
 
   return (
@@ -25,7 +26,8 @@ function Welcome({ mode, onExampleSelect }) {
               type="button"
               className="example-card"
               aria-label={`${example.topic}: ${example.text}`}
-              onClick={() => onExampleSelect(example.text)}
+              disabled={disabled}
+              onClick={() => onTopicSelect()}
             >
               <span className="example-topic">{example.topic}</span>
               <span className="example-problem">
@@ -38,13 +40,49 @@ function Welcome({ mode, onExampleSelect }) {
           </li>
         ))}
       </ul>
+
+      {/* Image input: say how to send a photo, and where it goes, before it is chosen. */}
+      <p className="welcome-photo-hint">
+        <CameraIcon size={16} />
+        <span>
+          {t('welcomePhotoHint')} {t('photoPrivacy')}
+        </span>
+      </p>
     </section>
   )
 }
 
-// Shows the welcome screen, the conversation and the "Thinking…" indicator.
-function ChatWindow({ messages, isLoading, mode, onExampleSelect }) {
+// Result of the backend's independent check of the final answer.
+// verified: a quiet line; mismatch: a soft amber note (the expected answer is
+// never shown); unsupported or missing: nothing, as most replies cannot be checked.
+function VerificationNote({ verification }) {
   const { t } = useLanguage()
+
+  if (verification?.status === 'verified') {
+    return (
+      <p className="verification verification-verified" title={t('verifiedDetail')}>
+        <CheckIcon size={15} />
+        <span>{t('verifiedLabel')}</span>
+        <span className="visually-hidden"> – {t('verifiedDetail')}</span>
+      </p>
+    )
+  }
+  if (verification?.status === 'mismatch') {
+    return (
+      <p className="verification verification-mismatch" role="note">
+        <AlertIcon size={16} />
+        <span>{t('mismatchNote')}</span>
+      </p>
+    )
+  }
+  return null
+}
+
+// Shows the welcome screen, the conversation and the "Thinking…" indicator.
+// isChatOpen: the student opened a blank chat, so it stays empty until they write.
+function ChatWindow({ messages, isLoading, mode, isChatOpen = false, onTopicSelect, disabled = false }) {
+  const { t } = useLanguage()
+  const showWelcome = messages.length === 0 && !isLoading && !isChatOpen
   const bottomRef = useRef(null)
   const lastReplyRef = useRef(null)
   const chatRef = useRef(null)
@@ -55,7 +93,7 @@ function ChatWindow({ messages, isLoading, mode, onExampleSelect }) {
   // (long solutions are read top-down); otherwise scroll to the bottom.
   useEffect(() => {
     if (messages.length === 0 && !isLoading) {
-      // New conversation: show the welcome screen from the top.
+      // New conversation: start from the top.
       if (chatRef.current) chatRef.current.scrollTop = 0
       return
     }
@@ -67,8 +105,8 @@ function ChatWindow({ messages, isLoading, mode, onExampleSelect }) {
   return (
     <main className="chat" aria-live="polite" ref={chatRef}>
       <div className="chat-inner">
-        {messages.length === 0 && !isLoading && (
-          <Welcome mode={mode} onExampleSelect={onExampleSelect} />
+        {showWelcome && (
+          <Welcome mode={mode} onTopicSelect={onTopicSelect} disabled={disabled} />
         )}
 
         {messages.map((message, index) =>
@@ -92,6 +130,7 @@ function ChatWindow({ messages, isLoading, mode, onExampleSelect }) {
                   <span>{t('replyIncomplete')}</span>
                 </p>
               )}
+              <VerificationNote verification={message.verification} />
             </article>
           ) : (
             <div key={message.id} className="bubble bubble-user">

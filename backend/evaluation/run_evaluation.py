@@ -22,7 +22,7 @@ from pathlib import Path
 
 from config import load_settings
 from evaluation.checks import CheckResult, run_checks
-from prompts import add_language_note, build_system_prompt
+from prompts import add_tutor_notes, build_system_prompt
 from providers import AIProvider, AIProviderError, ChatMessage, get_provider
 
 EVALUATION_DIR = Path(__file__).resolve().parent
@@ -67,8 +67,13 @@ def run_problem(provider: AIProvider, problem: dict) -> ProblemResult:
     """Send one problem to the provider and check the reply. AI errors are recorded, not raised."""
     system_prompt = build_system_prompt(problem["mode"], problem["ui_language"])
     messages = [ChatMessage(m["role"], m["content"]) for m in problem["messages"]]
-    # Exactly like the app (main.py): the latest message gets the language note.
-    messages[-1] = ChatMessage("user", add_language_note(messages[-1].content, problem["ui_language"]))
+    # Exactly like the app (main.py): the latest message gets the internal notes.
+    messages[-1] = ChatMessage(
+        "user",
+        add_tutor_notes(
+            messages[-1].content, problem["mode"], problem["ui_language"], is_follow_up=len(messages) > 1
+        ),
+    )
     started = time.monotonic()
     try:
         reply = provider.generate_reply(system_prompt, messages)

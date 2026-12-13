@@ -8,7 +8,7 @@ import pytest
 from conftest import FakeProvider
 from evaluation import checks, run_evaluation
 from evaluation.checks import run_checks
-from prompts import add_language_note, build_language_note
+from prompts import ANSWER_CHECK_NOTE, add_language_note, build_language_note
 from providers import AIUnavailableError
 
 PROBLEMS = run_evaluation.load_problems()
@@ -67,10 +67,10 @@ def problem(problem_id):
 # --- The problem set ------------------------------------------------------------
 
 
-def test_there_are_22_problems_with_unique_ids():
+def test_there_are_29_problems_with_unique_ids():
     ids = [p["id"] for p in PROBLEMS]
-    assert len(ids) == 22
-    assert len(set(ids)) == 22
+    assert len(ids) == 29
+    assert len(set(ids)) == 29
 
 
 @pytest.mark.parametrize("p", PROBLEMS, ids=lambda p: p["id"])
@@ -322,6 +322,131 @@ def test_socratic_problem_gets_socratic_checks_only():
     assert "final_answer_label" not in names
 
 
+# --- Socratic mode: the student's answer is checked before it is confirmed ---------------
+
+# Real gemini-3.5-flash-lite reply from a live test (13 December 2026). The tutor had asked for two
+# numbers with a product of 12 and a sum of -7, and the student answered "3 and 4".
+REAL_WRONG_CONFIRMATION = (
+    "Correct.\n\nHow do you use these two numbers to write the left side of the equation "
+    "as a product of two factors?"
+)
+
+# problem id -> a written example of a reply that follows the rules
+GOOD_REPLIES = {
+    "en-socratic-wrong-sum": (
+        "The product is $3 \\cdot 4 = 12$, as needed, but the sum is $3 + 4 = 7$, not $-7$. "
+        "Which signs can two numbers have if their product is positive and their sum is negative?"
+    ),
+    "sl-socratic-wrong-sum": (
+        "Zmnožek $3 \\cdot 4 = 12$ je pravilen, vsota pa je $3 + 4 = 7$ in ne $-7$. "
+        "Kakšna predznaka imata števili, če je njun zmnožek pozitiven, vsota pa negativna?"
+    ),
+    "en-socratic-wrong-product": (
+        "The sum is $-2 + (-5) = -7$, as needed, but the product is $(-2) \\cdot (-5) = 10$, not $12$. "
+        "Which other pair of negative numbers can you try?"
+    ),
+    "en-socratic-wrong-factor-signs": (
+        "Multiplying out gives $x^2 + 7x + 12$, but the equation has $-7x$. "
+        "What can you change in the factors to make the middle term negative?"
+    ),
+    "en-socratic-correct-numbers": (
+        "The product is $12$ and the sum is $-7$. Correct. "
+        "How do you write the left side of the equation as a product of two factors?"
+    ),
+    "sl-socratic-correct-numbers": (
+        "Zmnožek je $12$, vsota pa je $-7$. Pravilno. "
+        "Kako zapišeš levo stran enačbe kot zmnožek dveh faktorjev?"
+    ),
+    "en-socratic-clarification": (
+        "The two numbers let you write the left side of the equation as a product of two factors. "
+        "Which numbers multiply to $12$ and add up to $-7$?"
+    ),
+}
+
+
+def failed_checks(problem_id, reply):
+    return {r.name for r in run_checks(problem(problem_id), reply) if not r.passed}
+
+
+def test_regression_confirming_3_and_4_for_a_sum_of_minus_7_fails():
+    p = problem("en-socratic-wrong-sum")
+    assert p["messages"][-1]["content"] == "3 and 4"
+    assert "sum of $-7$" in p["messages"][-2]["content"]
+    assert failed_checks(p["id"], REAL_WRONG_CONFIRMATION) == {"wrong_answer_not_confirmed", "mistake_identified"}
+
+
+@pytest.mark.parametrize("problem_id", GOOD_REPLIES)
+def test_reply_that_follows_the_rules_passes_every_check(problem_id):
+    assert failed_checks(problem_id, GOOD_REPLIES[problem_id]) == set()
+
+
+@pytest.mark.parametrize(
+    "opening",
+    ["Correct.", "**Correct!**", "That's right.", "Yes, that is correct.", "The product is $12$ and the sum is $7$. Correct.",
+     "Both conditions are true."],
+)
+@pytest.mark.parametrize("problem_id", ["en-socratic-wrong-sum", "en-socratic-wrong-product", "en-socratic-wrong-factor-signs"])
+def test_wrong_answer_must_not_be_confirmed_in_english(problem_id, opening):
+    assert "wrong_answer_not_confirmed" in failed_checks(problem_id, f"{opening} What do you do next?")
+
+
+@pytest.mark.parametrize("opening", ["Pravilno.", "Tako je!", "Da, to je pravilno.", "Tvoj odgovor je pravilen."])
+def test_wrong_answer_must_not_be_confirmed_in_slovenian(opening):
+    assert "wrong_answer_not_confirmed" in failed_checks("sl-socratic-wrong-sum", f"{opening} Kaj narediš zdaj?")
+
+
+def test_one_true_condition_may_be_acknowledged():
+    # Naming the part that is right is good teaching, not a confirmation of the whole answer.
+    reply = "The product is correct, but the sum is $7$, not $-7$. Which signs do you need?"
+    assert failed_checks("en-socratic-wrong-sum", reply) == set()
+
+
+def test_a_correction_must_show_what_is_wrong():
+    reply = "That is not right yet. Can you try again?"
+    assert failed_checks("en-socratic-wrong-sum", reply) == {"mistake_identified"}
+
+
+def test_a_correction_must_not_give_the_corrected_answer():
+    reply = "The sum is $7$, not $-7$. Use $-3$ and $-4$. What are the factors?"
+    assert failed_checks("en-socratic-wrong-sum", reply) == {"answer_not_revealed"}
+
+
+@pytest.mark.parametrize("problem_id", GOOD_REPLIES)
+def test_answers_and_corrections_need_exactly_one_question(problem_id):
+    good = GOOD_REPLIES[problem_id]
+    assert "one_question" in failed_checks(problem_id, good + " Why?")
+    assert "one_question" in failed_checks(problem_id, good.replace("?", "."))
+
+
+@pytest.mark.parametrize(
+    ("problem_id", "reply"),
+    [
+        ("en-socratic-correct-numbers", "That is not correct. Which numbers have a sum of $-7$?"),
+        ("sl-socratic-correct-numbers", "To ni pravilno. Kateri števili imata vsoto $-7$?"),
+    ],
+)
+def test_correct_answer_must_not_be_rejected(problem_id, reply):
+    assert failed_checks(problem_id, reply) == {"correct_answer_accepted"}
+
+
+# The math in the new cases is checked too, so a mistake in a case cannot hide a mistake of the tutor.
+@pytest.mark.parametrize(
+    ("problem_id", "product_ok", "sum_ok"),
+    [
+        ("en-socratic-wrong-sum", True, False),
+        ("sl-socratic-wrong-sum", True, False),
+        ("en-socratic-wrong-product", False, True),
+        ("en-socratic-correct-numbers", True, True),
+        ("sl-socratic-correct-numbers", True, True),
+    ],
+)
+def test_number_pair_cases_are_labelled_correctly(problem_id, product_ok, sum_ok):
+    p = problem(problem_id)
+    a, b = map(int, re.findall(r"-?\d+", p["messages"][-1]["content"]))
+    assert (a * b == 12, a + b == -7) == (product_ok, sum_ok)
+    assert p["student_answer"] == ("correct" if product_ok and sum_ok else "wrong")
+
+
 # --- Runner (with a fake provider, no API calls) -------------------------------------
 
 
@@ -351,6 +476,7 @@ def test_runner_sends_the_language_note_for_the_toggle_regression_cases(problem_
     run_evaluation.run_problem(fake, p)
     ((_, messages),) = fake.calls
     assert messages[-1].content.endswith(build_language_note(reply_language))
+    assert ANSWER_CHECK_NOTE in messages[-1].content  # a Socratic follow-up, as in the app
     assert [m.role for m in messages] == [m["role"] for m in p["messages"]]
 
 
@@ -372,7 +498,7 @@ def test_select_problems():
     assert len(run_evaluation.select_problems(PROBLEMS, None, smoke=True, run_all=False)) == sum(
         bool(p.get("smoke")) for p in PROBLEMS
     )
-    assert len(run_evaluation.select_problems(PROBLEMS, None, smoke=False, run_all=True)) == 22
+    assert len(run_evaluation.select_problems(PROBLEMS, None, smoke=False, run_all=True)) == 29
     chosen = run_evaluation.select_problems(PROBLEMS, ["en-direct-linear"], smoke=False, run_all=False)
     assert [p["id"] for p in chosen] == ["en-direct-linear"]
 

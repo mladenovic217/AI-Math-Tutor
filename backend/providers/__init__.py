@@ -5,6 +5,7 @@ from collections.abc import Callable
 from config import Settings
 from providers.base import (
     AIAuthenticationError,
+    AIImageNotSupportedError,
     AIInvalidResponseError,
     AINotConfiguredError,
     AIProvider,
@@ -14,11 +15,13 @@ from providers.base import (
     AITimeoutError,
     AIUnavailableError,
     ChatMessage,
+    ImageInput,
 )
 from providers.gemini import GeminiProvider
 
 __all__ = [
     "AIAuthenticationError",
+    "AIImageNotSupportedError",
     "AIInvalidResponseError",
     "AINotConfiguredError",
     "AIProvider",
@@ -29,6 +32,7 @@ __all__ = [
     "AIUnavailableError",
     "ChatMessage",
     "GeminiProvider",
+    "ImageInput",
     "get_provider",
 ]
 

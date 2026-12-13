@@ -97,12 +97,21 @@ class FakeProvider(AIProvider):
         self.error = error
         self.incomplete = incomplete
         self.calls = []  # list of (system_prompt, messages)
+        # Image input: what transcribe_image() returns, and what it received.
+        self.transcription = "Solve x^2 - 7x + 12 = 0"
+        self.image_calls = []  # list of (instructions, ImageInput)
 
     def generate_reply(self, system_prompt, messages):
         self.calls.append((system_prompt, list(messages)))
         if self.error is not None:
             raise self.error
         return AIReply(text=self.reply, incomplete=self.incomplete)
+
+    def transcribe_image(self, instructions, image):
+        self.image_calls.append((instructions, image))
+        if self.error is not None:
+            raise self.error
+        return AIReply(text=self.transcription, incomplete=self.incomplete)
 
 
 @pytest.fixture

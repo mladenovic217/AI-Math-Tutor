@@ -9,6 +9,7 @@ import pytest
 
 from evaluation.checks import SLOVENIAN_DUAL_WORDS
 from prompts import (
+    ANSWER_CHECK_NOTE,
     FINAL_ANSWER_LABELS,
     FORMATTING_RULES,
     LANGUAGE_NOTE_PREFIX,
@@ -16,6 +17,7 @@ from prompts import (
     ROLE_RULES,
     SLOVENIAN_TERMS,
     add_language_note,
+    add_tutor_notes,
     build_language_note,
     build_language_rules,
     build_system_prompt,
@@ -113,6 +115,67 @@ def test_socratic_short_confirmation_in_both_languages():
     rules = MODE_RULES["socratic"]
     assert '"Correct."' in rules
     assert '"Pravilno."' in rules
+
+
+# --- Socratic mode: check the student's answer before judging it ----------------------
+
+
+def test_socratic_answer_is_tested_against_every_condition_first():
+    rules = MODE_RULES["socratic"]
+    assert "CHECK BEFORE YOU JUDGE" in rules
+    assert "Test it against EVERY condition in your last question and in the original problem" in rules
+    assert "calculate both the product and the sum" in rules
+    assert "One true condition out of two is not enough, and a different sign is a different answer" in rules
+
+
+def test_socratic_check_comes_before_the_verdict():
+    rules = MODE_RULES["socratic"]
+    assert 'Never start with a verdict such as "Correct." or "Pravilno."' in rules
+    assert rules.index("CHECK BEFORE YOU JUDGE") < rules.index("If the student's answer is correct")
+
+
+def test_socratic_wrong_answer_is_corrected_without_the_result():
+    rules = MODE_RULES["socratic"]
+    assert "If it is wrong, never call it correct and do not go on to the next step" in rules
+    assert "exactly which condition is not true" in rules
+    assert "Do not give the corrected result" in rules
+
+
+def test_socratic_examples_of_corrections_are_mathematically_right():
+    rules = MODE_RULES["socratic"]
+    assert r"$2 \cdot 3 = 6$" in rules and "$2 + 3 = 5$, not $-5$" in rules
+    assert "$10$ dobiš, če od $13$ odšteješ $3$" in rules
+    good_replies = re.findall(r'Good reply: "(.*)"', rules)
+    assert len(good_replies) == 2  # English and Slovenian
+    assert all(reply.count("?") == 1 and reply.endswith("?") for reply in good_replies)
+
+
+def test_socratic_clarification_question_is_explained_without_the_result():
+    rules = MODE_RULES["socratic"]
+    assert "If the student asks what something means or why a step is needed" in rules
+    assert "without giving the result of the step" in rules
+
+
+def test_answer_check_rules_are_not_in_direct_mode():
+    assert "CHECK BEFORE YOU JUDGE" not in build_system_prompt("direct", "en")
+
+
+@pytest.mark.parametrize(("text", "language"), [("3 and 4", "en"), ("3 in 4", "sl"), ("-3, -4", "sl")])
+def test_answer_check_note_is_between_the_answer_and_the_language_note(text, language):
+    sent = add_tutor_notes(text, "socratic", language, is_follow_up=True)
+    assert sent == f"{text}\n\n{ANSWER_CHECK_NOTE}\n\n{build_language_note(language)}"
+    assert ANSWER_CHECK_NOTE.startswith(f"[{LANGUAGE_NOTE_PREFIX}, not from the student")
+
+
+@pytest.mark.parametrize(("mode", "is_follow_up"), [("socratic", False), ("direct", False), ("direct", True)])
+def test_other_messages_get_only_the_language_note(mode, is_follow_up):
+    assert add_tutor_notes("5x = 20", mode, "sl", is_follow_up=is_follow_up) == add_language_note("5x = 20", "sl")
+
+
+def test_the_answer_check_note_does_not_change_the_reply_language():
+    # The note is in English; the language is chosen from the student's text only.
+    sent = add_tutor_notes("Prištejem 2 na obeh straneh.", "socratic", "en", is_follow_up=True)
+    assert sent.endswith(build_language_note("sl"))
 
 
 # --- Day 3: Direct mode final answer in LaTeX ---------------------------------

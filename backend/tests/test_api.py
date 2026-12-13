@@ -9,7 +9,7 @@ from conftest import FAKE_API_KEY
 from evaluation.run_evaluation import load_problems
 from main import VALIDATION_ERROR_DETAILS
 from schemas import MAX_MESSAGES, MAX_STUDENT_MESSAGE_CHARS, MAX_TUTOR_MESSAGE_CHARS
-from prompts import LANGUAGE_NOTE_PREFIX, add_language_note, build_language_note, build_system_prompt
+from prompts import ANSWER_CHECK_NOTE, LANGUAGE_NOTE_PREFIX, build_language_note, build_system_prompt
 from providers import (
     AIAuthenticationError,
     AIInvalidResponseError,
@@ -99,9 +99,9 @@ def test_whole_conversation_is_passed_to_provider_in_order(client, fake_provider
     ]
     client.post("/api/chat", json=chat_body(mode="socratic", ui_language="sl", messages=messages))
     (_, received) = fake_provider.calls[0]
-    # Same messages, roles and order; only the latest one also carries the language note.
+    # Same messages, roles and order; only the latest one also carries the internal notes.
     assert received[:-1] == [ChatMessage(m["role"], m["content"]) for m in messages[:-1]]
-    assert received[-1] == ChatMessage("user", add_language_note("Odštejem 3", "sl"))
+    assert received[-1] == ChatMessage("user", f"Odštejem 3\n\n{ANSWER_CHECK_NOTE}\n\n{NOTE_SL}")
 
 
 def test_slovenian_characters_and_latex_survive_the_round_trip(client, fake_provider):
@@ -111,7 +111,7 @@ def test_slovenian_characters_and_latex_survive_the_round_trip(client, fake_prov
     assert fake_provider.calls[0][1][0].content.startswith("Reši $2x + 3 = 7$ čšž\n\n")
 
 
-# --- Internal language note (provider copy of the latest message only) ---------------
+# --- Internal notes (provider copy of the latest message only) ---------------
 
 NOTE_EN = build_language_note("en")
 NOTE_SL = build_language_note("sl")
@@ -134,7 +134,7 @@ def test_note_is_added_only_to_the_latest_message_sent_to_the_provider(client, f
     assert [m.role for m in received] == ["user", "assistant", "user"]
     assert received[0].content == "Solve 5x - 3 = 17"  # earlier messages untouched
     assert received[1].content == "What can you add to both sides?"
-    assert received[2].content == f"5x = 20\n\n{NOTE_SL}"  # original text first, unchanged
+    assert received[2].content == f"5x = 20\n\n{ANSWER_CHECK_NOTE}\n\n{NOTE_SL}"  # original text first, unchanged
 
 
 def test_note_is_never_sent_back_to_the_browser(client, fake_provider):
@@ -147,7 +147,27 @@ def test_note_is_never_sent_back_to_the_browser(client, fake_provider):
     assert LANGUAGE_NOTE_PREFIX not in response.text
 
 
-def test_exactly_one_note_per_request_over_a_whole_conversation(client, fake_provider):
+def test_answer_check_note_only_for_socratic_follow_ups(client, fake_provider):
+    follow_up = [
+        {"role": "user", "content": "Solve x^2 - 7x + 12 = 0"},
+        {"role": "assistant", "content": "Which two numbers have a product of $12$ and a sum of $-7$?"},
+        {"role": "user", "content": "3 and 4"},
+    ]
+    sent = {}
+    for name, body in {
+        "socratic first": chat_body("Solve x^2 - 7x + 12 = 0", mode="socratic"),
+        "socratic follow-up": chat_body(mode="socratic", messages=follow_up),
+        "direct first": chat_body("Solve x^2 - 7x + 12 = 0"),
+        "direct follow-up": chat_body(messages=follow_up),
+    }.items():
+        response = client.post("/api/chat", json=body)
+        assert ANSWER_CHECK_NOTE not in response.text
+        sent[name] = sent_text(fake_provider)
+    assert [name for name, text in sent.items() if ANSWER_CHECK_NOTE in text] == ["socratic follow-up"]
+    assert sent["socratic follow-up"] == f"3 and 4\n\n{ANSWER_CHECK_NOTE}\n\n{NOTE_EN}"
+
+
+def test_only_the_latest_message_gets_notes_over_a_whole_conversation(client, fake_provider):
     # Simulates the browser: it keeps the student's ORIGINAL texts and resends them.
     history = []
     for student_text, ui_language in [("Solve 5x - 3 = 17", "en"), ("Add 3", "sl"), ("5x = 20", "en")]:
@@ -222,7 +242,7 @@ def test_language_toggle_regression_cases_through_the_api(client, fake_provider,
     problem = next(p for p in load_problems() if p["id"] == problem_id)
     body = chat_body(mode=problem["mode"], ui_language=problem["ui_language"], messages=problem["messages"])
     assert client.post("/api/chat", json=body).status_code == 200
-    assert sent_text(fake_provider) == f"{problem['messages'][-1]['content']}\n\n{note}"
+    assert sent_text(fake_provider) == f"{problem['messages'][-1]['content']}\n\n{ANSWER_CHECK_NOTE}\n\n{note}"
 
 
 # --- Request validation ------------------------------------------------------

@@ -8,20 +8,31 @@ const STATUS_TEXT_KEYS = {
   offline: 'backendOffline',
 }
 
-// Wordmark, backend status and the EN | SL language switcher.
-function Header({ backendStatus }) {
+// Wordmark (also the Home button), backend status and the EN | SL language switcher.
+// onHome: returns to the welcome screen, exactly like "New problem".
+function Header({ backendStatus, onHome, disabled = false }) {
   const { language, setLanguage, t } = useLanguage()
 
   return (
     <header className="header">
       <div className="header-inner">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">∑</span>
-          <div className="brand-text">
-            <h1 className="brand-title">{t('appTitle')}</h1>
-            <span className="brand-tagline">{t('appTagline')}</span>
-          </div>
-        </div>
+        {/* The button is inside the h1, so the page keeps its heading for screen readers. */}
+        <h1 className="brand-heading">
+          <button
+            type="button"
+            className="brand"
+            onClick={onHome}
+            disabled={disabled}
+            aria-label={`${t('appTitle')} – ${t('home')}`}
+            title={t('home')}
+          >
+            <span className="brand-mark" aria-hidden="true">∑</span>
+            <span className="brand-text">
+              <span className="brand-title">{t('appTitle')}</span>
+              <span className="brand-tagline">{t('appTagline')}</span>
+            </span>
+          </button>
+        </h1>
 
         <div className="header-right">
           <span className={`status status-${backendStatus}`} role="status">

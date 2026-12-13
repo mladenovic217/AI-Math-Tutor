@@ -6,7 +6,7 @@ replaced without changing main.py.
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 
@@ -28,6 +28,15 @@ class AIReply:
     incomplete: bool = False
 
 
+@dataclass(frozen=True)
+class ImageInput:
+    """One image sent to the AI, already checked by the API (type, size, signature)."""
+
+    # repr=False: the image bytes never end up in logs or error messages.
+    data: bytes = field(repr=False)
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+
+
 class AIProvider(ABC):
     """Base class for AI providers. ABC = "abstract base class": it cannot be
     used directly, only through a subclass that implements generate_reply()."""
@@ -45,6 +54,15 @@ class AIProvider(ABC):
         Must return an AIReply with non-empty text, or raise one of the
         AIProviderError subclasses below.
         """
+
+    def transcribe_image(self, instructions: str, image: ImageInput) -> AIReply:
+        """Return the text of the math problem in the image (no solving).
+
+        instructions: hidden instructions for the transcription (prompts.py).
+        Same error contract as generate_reply(). Not abstract: a provider that
+        cannot read images keeps this default and reports it with a clear error.
+        """
+        raise AIImageNotSupportedError(f"The {self.name!r} provider cannot read images")
 
 
 # ---------------------------------------------------------------------------
@@ -89,6 +107,12 @@ class AITimeoutError(AIUnavailableError):
     also handles timeouts."""
 
     error_code = "ai_timeout"
+
+
+class AIImageNotSupportedError(AIProviderError):
+    """The configured provider (or model) cannot read images."""
+
+    error_code = "image_not_supported"
 
 
 class AIInvalidResponseError(AIProviderError):

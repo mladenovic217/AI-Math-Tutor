@@ -76,3 +76,30 @@ class ErrorResponse(BaseModel):
     code: str
     # Short English description for developers. Never contains secrets.
     detail: str
+
+
+# --- Image input (POST /api/transcribe) -------------------------------------------
+
+# Image types accepted for a photographed problem. The browser re-encodes every
+# photo as JPEG before upload; PNG and WebP are accepted for other clients.
+IMAGE_MIME_TYPES = ("image/jpeg", "image/png", "image/webp")
+ImageMimeType = Literal["image/jpeg", "image/png", "image/webp"]
+# Largest image after base64 decoding. The browser sends far less (about
+# 0.2–1 MB after resizing); Gemini accepts up to 20 MB of inline data per request.
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
+# The same limit as base64 text: every 3 bytes become 4 characters.
+MAX_IMAGE_BASE64_CHARS = 4 * ((MAX_IMAGE_BYTES + 2) // 3)
+
+
+class TranscribeRequest(BaseModel):
+    # The image file, base64-encoded (standard alphabet, no "data:" prefix).
+    image_base64: str = Field(min_length=1, max_length=MAX_IMAGE_BASE64_CHARS)
+    mime_type: ImageMimeType
+
+
+class TranscribeResponse(BaseModel):
+    # The problem as plain text, for the student to check and correct before
+    # sending it to the tutor. At most MAX_STUDENT_MESSAGE_CHARS characters.
+    text: str
+    # True if the text may be cut off (the AI stopped early, or it was too long).
+    incomplete: bool = False

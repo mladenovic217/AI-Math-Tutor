@@ -30,6 +30,15 @@ export function StepsIcon(props) {
   )
 }
 
+// Remove (the photo).
+export function CloseIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </Icon>
+  )
+}
+
 // Socratic mode: a question in a speech bubble.
 export function QuestionIcon(props) {
   return (
@@ -62,6 +71,24 @@ export function ArrowIcon(props) {
   return (
     <Icon {...props}>
       <path d="m9 6 6 6-6 6" />
+    </Icon>
+  )
+}
+
+// Image input: take or choose a photo of a problem.
+export function CameraIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.4-2h5.8l1.4 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" />
+      <circle cx="12" cy="12.5" r="3.2" />
+    </Icon>
+  )
+}
+
+export function CheckIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
     </Icon>
   )
 }

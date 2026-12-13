@@ -29,6 +29,7 @@ from providers.base import (
     AITimeoutError,
     AIUnavailableError,
     ChatMessage,
+    ImageInput,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,10 +85,18 @@ class GeminiProvider(AIProvider):
         )
 
     def generate_reply(self, system_prompt: str, messages: Sequence[ChatMessage]) -> AIReply:
+        return self._generate(system_prompt, to_gemini_contents(messages))
+
+    def transcribe_image(self, instructions: str, image: ImageInput) -> AIReply:
+        # The same model as the chat: Gemini models read images natively.
+        return self._generate(instructions, to_gemini_image_contents(image))
+
+    def _generate(self, system_prompt: str, contents: list[types.Content]) -> AIReply:
+        """One generate_content call, with every failure mapped to our errors."""
         try:
             response = self._client.models.generate_content(
                 model=self.model,
-                contents=to_gemini_contents(messages),
+                contents=contents,
                 # Temperature is intentionally not set: Gemini 3.6+ models ignore it.
                 config=types.GenerateContentConfig(system_instruction=system_prompt),
             )
@@ -111,6 +120,23 @@ def to_gemini_contents(messages: Sequence[ChatMessage]) -> list[types.Content]:
             parts=[types.Part.from_text(text=message.content)],
         )
         for message in messages
+    ]
+
+
+# The short request that goes with the image; the rules are in the system instruction.
+IMAGE_REQUEST_TEXT = "Transcribe the math problem in this image."
+
+
+def to_gemini_image_contents(image: ImageInput) -> list[types.Content]:
+    """One user turn: the image (inline bytes), then the short request."""
+    return [
+        types.Content(
+            role="user",
+            parts=[
+                types.Part.from_bytes(data=image.data, mime_type=image.mime_type),
+                types.Part.from_text(text=IMAGE_REQUEST_TEXT),
+            ],
+        )
     ]
 
 

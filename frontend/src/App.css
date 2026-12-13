@@ -37,11 +37,44 @@
   padding: 12px 24px;
 }
 
+.brand-heading {
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+/* The wordmark is the Home button; it looks like plain text until hover or focus. */
 .brand {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 11px;
+  background: none;
+  text-align: left;
+}
+
+/* Larger touch target (44 px) without changing the layout. */
+.brand::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+
+.brand:disabled {
+  opacity: 1; /* the logo does not fade while a reply is loading */
+}
+
+.brand:hover:not(:disabled) .brand-mark {
+  background: var(--accent-strong);
+}
+
+.brand:hover:not(:disabled) .brand-title {
+  color: var(--accent);
 }
 
 .brand-mark {
@@ -56,6 +89,7 @@
   font-family: var(--font-serif);
   font-size: 22px;
   line-height: 1;
+  transition: background-color 0.15s var(--ease);
 }
 
 .brand-text {
@@ -71,6 +105,7 @@
   font-weight: 500;
   line-height: 1.15;
   letter-spacing: 0.1px;
+  transition: color 0.15s var(--ease);
 }
 
 .brand-tagline {
@@ -458,6 +493,41 @@
   color: var(--color-brass);
 }
 
+/* Independent answer check (verification). Calm on purpose: a quiet sage line
+   when the answer was confirmed, a soft amber note (never red) when it was not. */
+.verification {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.verification svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.verification-verified {
+  font-weight: 600;
+  color: var(--color-sage);
+  cursor: default;
+}
+
+.verification-mismatch {
+  padding: 10px 12px;
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  font-size: 14px;
+  color: var(--color-text);
+}
+
+.verification-mismatch svg {
+  color: var(--color-warning);
+}
+
 /* Socratic replies read as a conversation turn, not a worked-solution sheet. */
 .mode-socratic .bubble-assistant {
   align-self: flex-start;
@@ -785,6 +855,183 @@
 
 .send-button:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+/* Image input: a quiet outlined button next to Send (Send stays the main action). */
+.photo-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 11px;
+  background: var(--color-surface);
+  color: var(--accent);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.photo-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* The chosen photo above the input box: thumbnail, status or review note, remove. */
+.photo-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  animation: rise 0.25s var(--ease) both;
+}
+
+.photo-thumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--accent);
+  overflow: hidden;
+}
+
+.photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+button.photo-thumb {
+  cursor: zoom-in;
+  transition: border-color 0.15s var(--ease);
+}
+
+button.photo-thumb:hover {
+  border-color: var(--accent);
+}
+
+/* Enlarged: the whole photo on its own row, to compare with the text. */
+.photo-card-large {
+  flex-wrap: wrap;
+}
+
+.photo-card-large .photo-thumb {
+  flex: 1 0 100%;
+  height: auto;
+  cursor: zoom-out;
+}
+
+.photo-card-large .photo-thumb img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  /* What is left besides the header, the notes and the text box (about 490px on a
+     phone), so Send stays on the screen. */
+  max-height: clamp(120px, calc(100dvh - 500px), 45vh);
+  object-fit: contain;
+}
+
+.photo-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* "Reading your photo…" and "Check the problem…" */
+.photo-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--color-text);
+}
+
+.photo-remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.photo-remove:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* A symbol in the photo could not be read: the same calm amber as .verification-mismatch. */
+.unreadable-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--color-text);
+  animation: rise 0.25s var(--ease) both;
+}
+
+.unreadable-warning svg {
+  flex: none;
+  color: var(--color-warning);
+}
+
+.unreadable-warning span {
+  flex: 1 1 200px;
+}
+
+.send-anyway {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  transition: border-color 0.15s var(--ease);
+}
+
+.send-anyway:hover {
+  border-color: var(--color-warning);
+}
+
+.welcome-photo-hint {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  max-width: 520px;
+  margin: 22px auto 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  text-align: left;
+}
+
+.welcome-photo-hint svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
 }
 
 .composer-hint {
